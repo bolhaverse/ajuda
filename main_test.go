@@ -241,7 +241,6 @@ func TestLogRotation(t *testing.T) {
 	for i := 0; i < keepLogs+2; i++ {
 		os.WriteFile(filepath.Join(dir, "requests.jsonl"), []byte(big), 0o600)
 		a.appendLog(Request{ID: fmt.Sprint(i)}, nil)
-		time.Sleep(1100 * time.Millisecond) // rotated names have second resolution
 	}
 	old, _ := filepath.Glob(filepath.Join(dir, "requests-*.jsonl"))
 	if len(old) != keepLogs {
@@ -249,5 +248,24 @@ func TestLogRotation(t *testing.T) {
 	}
 	if st, _ := os.Stat(filepath.Join(dir, "requests.jsonl")); st.Size() >= maxLogBytes {
 		t.Fatal("current log must be fresh after rotation")
+	}
+}
+
+func TestDeferredNeverPrunedAndBounded(t *testing.T) {
+	a := testApp(t, &fakeNotifier{name: "n"})
+	a.global = newLimiter(0, time.Hour)
+	if w := post(a, "ajuda.bolha.us", validForm(a)); w.Code != 200 {
+		t.Fatal("overflow request must be stored")
+	}
+	b, _ := os.ReadFile(a.deferredPath())
+	if !strings.Contains(string(b), "ana@example.org") {
+		t.Fatal("deferred request must be in deferred.jsonl")
+	}
+	os.WriteFile(a.deferredPath(), []byte(strings.Repeat("x", maxDeferredBytes)), 0o600)
+	if w := post(a, "ajuda.bolha.us", validForm(a)); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("deferred file at its cap: want 429, got %d", w.Code)
+	}
+	if st, _ := os.Stat(a.deferredPath()); st.Size() != maxDeferredBytes {
+		t.Fatal("deferred.jsonl must never be rotated or truncated")
 	}
 }

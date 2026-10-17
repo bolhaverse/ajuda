@@ -304,7 +304,7 @@ func (a *App) submit(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case a.global.allow("*"):
 		ok = a.dispatch(req)
-	case a.stored.allow("*"):
+	case !a.deferredFull() && a.stored.allow("*"):
 		ok = a.overflow(req)
 	default: // way past any plausible real demand: refuse instead of filling the disk
 		p.Errors["form"] = T["err.rate"]
@@ -351,7 +351,9 @@ func (a *App) dispatch(req Request) bool {
 }
 
 func (a *App) overflow(req Request) bool {
-	a.appendLog(req, map[string]string{"*": "deferred (over global limit)"})
+	if !a.appendDeferred(req) {
+		return false
+	}
 	log.Printf("%s: over global limit, stored without notifying", req.ID)
 	if !a.alerted.allow("*") {
 		return true
@@ -359,26 +361,60 @@ func (a *App) overflow(req Request) bool {
 	alert := Request{
 		ID: req.ID, Time: req.Time, Lang: "pt", Category: "down", Name: "bolha-ajuda", Email: "ajuda@bolha.us", IP: "-",
 		Message: "Muitos pedidos de ajuda na última hora (limite global atingido). Os próximos ficam só gravados em " +
-			"/var/lib/bolha-ajuda/requests.jsonl no host kuma, sem aviso individual, até o volume baixar.",
+			"/var/lib/bolha-ajuda/deferred.jsonl no host kuma, sem aviso individual, até o volume baixar.",
 	}
 	a.dispatch(alert)
 	return true
 }
 
-// Disk bound for the request log: rotate at maxLogBytes, keep keepLogs rotated files (~80 MB total).
-// Never refuses requests because of the log; under a flood the oldest rotated file is dropped.
+// Two files, two policies:
+//   - requests.jsonl: requests that were delivered (they also live in e-mail/Mattermost/Mastodon).
+//     Rotated at maxLogBytes, keepLogs rotated files kept: bounded disk, nothing undelivered lost.
+//   - deferred.jsonl: requests stored WITHOUT notifying (over the global budget). Never rotated or
+//     pruned. At maxDeferredBytes the overflow path answers 429 (normal, notified path keeps working).
 const (
-	maxLogBytes = 20 << 20
-	keepLogs    = 3
+	maxLogBytes      = 20 << 20
+	keepLogs         = 3
+	maxDeferredBytes = 50 << 20
 )
+
+func (a *App) deferredPath() string { return filepath.Join(a.cfg.DataDir, "deferred.jsonl") }
+
+func (a *App) deferredFull() bool {
+	st, err := os.Stat(a.deferredPath())
+	return err == nil && st.Size() >= maxDeferredBytes
+}
+
+// appendDeferred stores an undelivered request; false if it couldn't be written.
+func (a *App) appendDeferred(req Request) bool {
+	a.logMu.Lock()
+	defer a.logMu.Unlock()
+	f, err := os.OpenFile(a.deferredPath(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		log.Print("deferred: ", err)
+		return false
+	}
+	defer f.Close()
+	b, _ := json.Marshal(req)
+	if _, err := f.Write(append(b, '\n')); err != nil {
+		log.Print("deferred: ", err)
+		return false
+	}
+	return true
+}
 
 func (a *App) rotateLog(path string) {
 	st, err := os.Stat(path)
 	if err != nil || st.Size() < maxLogBytes {
 		return
 	}
-	rotated := filepath.Join(a.cfg.DataDir, "requests-"+time.Now().Format("20060102-150405")+".jsonl")
-	if err := os.Rename(path, rotated); err != nil {
+	// unique name (nanoseconds) and link+remove instead of rename: never overwrites an existing file
+	rotated := filepath.Join(a.cfg.DataDir, "requests-"+time.Now().UTC().Format("20060102-150405.000000000")+".jsonl")
+	if err := os.Link(path, rotated); err != nil {
+		log.Print("rotate: ", err)
+		return
+	}
+	if err := os.Remove(path); err != nil {
 		log.Print("rotate: ", err)
 		return
 	}

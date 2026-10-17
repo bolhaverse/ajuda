@@ -23,7 +23,11 @@ links here with `?from=<page>`, which pre-fills the service field.
 - Language: `help.*` hosts (`AJUDA_EN_HOSTS`) default to English, everything else to Portuguese;
   `?lang=pt|en` switches.
 - Abuse protection without third parties: hidden honeypot field, signed form token (min 3 s to fill,
-  expires after 6 h), 5 accepted requests per IP (IPv6 per /64) per hour, size limits. Past 60 requests/hour overall, requests are still accepted and stored but not fanned out; one "high volume" alert goes out instead. Past 1000 stored requests/hour it answers 429. `requests.jsonl` rotates at 20 MB, keeping the 3 newest rotated files. User text is defanged so it
+  expires after 6 h), 5 accepted requests per IP (IPv6 per /64) per hour, size limits. Past 60 requests/hour overall, requests are still accepted but only stored (not fanned out) and one
+  "high volume" alert goes out instead.
+- Storage: delivered requests go to `requests.jsonl` (rotated at 20 MB, 3 rotated files kept; they also
+  live in the notification channels). Undelivered ones go to `deferred.jsonl`, never rotated or pruned;
+  at 50 MB (or past 1000 stored per hour) only that overflow path answers 429.
   can't @mention anyone (Mastodon, Mattermost `@channel`) or inject Markdown.
 - Run it somewhere independent from the services it helps with: it must be up when they are down.
 
