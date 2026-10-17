@@ -36,10 +36,11 @@ func (f *fakeNotifier) Send(_ context.Context, r Request) error {
 func testApp(t *testing.T, ns ...Notifier) *App {
 	t.Helper()
 	return &App{
-		cfg:    Config{Secret: []byte("s"), DataDir: t.TempDir(), EnHosts: []string{"help.bolha.us"}, Notifier: ns},
-		tmpl:   template.Must(template.New("page.html").Funcs(template.FuncMap{"raw": func(s string) template.HTML { return template.HTML(s) }}).ParseFS(assets, "templates/page.html")),
-		limit:  newLimiter(5, time.Hour),
-		global: newLimiter(60, time.Hour),
+		cfg:     Config{Secret: []byte("s"), DataDir: t.TempDir(), EnHosts: []string{"help.bolha.us"}, Notifier: ns},
+		tmpl:    template.Must(template.New("page.html").Funcs(template.FuncMap{"raw": func(s string) template.HTML { return template.HTML(s) }}).ParseFS(assets, "templates/page.html")),
+		limit:   newLimiter(5, time.Hour),
+		global:  newLimiter(60, time.Hour),
+		alerted: newLimiter(1, time.Hour),
 	}
 }
 
@@ -190,5 +191,30 @@ func TestLimiterKeysAndEviction(t *testing.T) {
 	l.allow("trigger")
 	if l.allow("busy") {
 		t.Fatal("eviction must not reset live entries")
+	}
+	full := newLimiter(1, time.Hour)
+	for i := 0; i < maxKeys; i++ {
+		full.allow(fmt.Sprint("live", i))
+	}
+	if full.allow("newcomer") || len(full.hits) > maxKeys {
+		t.Fatal("hard cap must refuse new keys while full of live entries")
+	}
+}
+
+func TestGlobalOverflowStillAccepts(t *testing.T) {
+	n := &fakeNotifier{name: "n"}
+	a := testApp(t, n)
+	a.global = newLimiter(1, time.Hour)
+	post(a, "ajuda.bolha.us", validForm(a)) // uses the budget
+	w := post(a, "ajuda.bolha.us", validForm(a))
+	if w.Code != 200 {
+		t.Fatalf("over the global budget the request must still be accepted, got %d", w.Code)
+	}
+	if len(n.got) != 2 || n.got[1].Name != "bolha-ajuda" {
+		t.Fatalf("expected 1 normal + 1 high-volume alert, got %d", len(n.got))
+	}
+	post(a, "ajuda.bolha.us", validForm(a))
+	if len(n.got) != 2 {
+		t.Fatal("only one high-volume alert per window")
 	}
 }

@@ -84,7 +84,9 @@ type App struct {
 	limit *limiter
 	// global caps notifications for everyone, so a botnet can't flood the channels
 	global *limiter
-	logMu  sync.Mutex
+	// alerted: at most one "high volume" alert per window
+	alerted *limiter
+	logMu   sync.Mutex
 }
 
 type Form struct {
@@ -114,10 +116,11 @@ func main() {
 	log.Printf("bolha-ajuda on %s, channels: %v", cfg.Listen, names)
 
 	app := &App{
-		cfg:    cfg,
-		tmpl:   template.Must(template.New("page.html").Funcs(template.FuncMap{"raw": func(s string) template.HTML { return template.HTML(s) }}).ParseFS(assets, "templates/page.html")),
-		limit:  newLimiter(5, time.Hour),
-		global: newLimiter(60, time.Hour),
+		cfg:     cfg,
+		tmpl:    template.Must(template.New("page.html").Funcs(template.FuncMap{"raw": func(s string) template.HTML { return template.HTML(s) }}).ParseFS(assets, "templates/page.html")),
+		limit:   newLimiter(5, time.Hour),
+		global:  newLimiter(60, time.Hour),
+		alerted: newLimiter(1, time.Hour),
 	}
 	static, _ := fs.Sub(assets, "static")
 	mux := http.NewServeMux()
@@ -280,7 +283,7 @@ func (a *App) submit(w http.ResponseWriter, r *http.Request) {
 		a.render(w, p, http.StatusUnprocessableEntity)
 		return
 	}
-	if !a.limit.allow(limitKey(ip)) || !a.global.allow("*") {
+	if !a.limit.allow(limitKey(ip)) {
 		p.Errors["form"] = T["err.rate"]
 		a.render(w, p, http.StatusTooManyRequests)
 		return
@@ -291,7 +294,14 @@ func (a *App) submit(w http.ResponseWriter, r *http.Request) {
 		Message: p.F.Message, Name: p.F.Name, Email: p.F.Email, Mastodon: p.F.Mastodon, WhatsApp: wa,
 		IP: ip, From: p.F.From,
 	}
-	ok := a.dispatch(req)
+	// Over the global budget (a flood, or a real outage with many people asking at once) the request
+	// is still accepted and stored, but not fanned out; one "high volume" alert per window goes instead.
+	var ok bool
+	if a.global.allow("*") {
+		ok = a.dispatch(req)
+	} else {
+		ok = a.overflow(req)
+	}
 	p.ID = req.ID
 	if ok {
 		p.State = "ok"
@@ -329,6 +339,21 @@ func (a *App) dispatch(req Request) bool {
 	a.appendLog(req, delivered)
 	log.Printf("%s: %s from %s, delivered %d/%d", req.ID, req.Category, req.IP, okCount, len(a.cfg.Notifier))
 	return okCount > 0
+}
+
+func (a *App) overflow(req Request) bool {
+	a.appendLog(req, map[string]string{"*": "deferred (over global limit)"})
+	log.Printf("%s: over global limit, stored without notifying", req.ID)
+	if !a.alerted.allow("*") {
+		return true
+	}
+	alert := Request{
+		ID: req.ID, Time: req.Time, Lang: "pt", Category: "down", Name: "bolha-ajuda", Email: "ajuda@bolha.us", IP: "-",
+		Message: "Muitos pedidos de ajuda na última hora (limite global atingido). Os próximos ficam só gravados em " +
+			"/var/lib/bolha-ajuda/requests.jsonl no host kuma, sem aviso individual, até o volume baixar.",
+	}
+	a.dispatch(alert)
+	return true
 }
 
 func (a *App) appendLog(req Request, delivered map[string]string) {
@@ -405,6 +430,8 @@ func (a *App) checkToken(tok string, now time.Time) string {
 
 // ---- rate limit: N accepted requests per IP per window, in memory ----
 
+const maxKeys = 10000
+
 type limiter struct {
 	mu     sync.Mutex
 	n      int
@@ -430,10 +457,13 @@ func (l *limiter) allow(ip string) bool {
 		l.hits[ip] = keep
 		return false
 	}
-	l.hits[ip] = append(keep, now)
-	if len(l.hits) > 10000 {
+	if _, known := l.hits[ip]; !known && len(l.hits) >= maxKeys {
 		l.evict(now)
+		if len(l.hits) >= maxKeys {
+			return false // hard cap: fail closed for new keys while the table is full of live entries
+		}
 	}
+	l.hits[ip] = append(keep, now)
 	return true
 }
 
