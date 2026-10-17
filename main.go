@@ -203,6 +203,8 @@ func validCat(c string) bool {
 }
 
 var (
+	// plain local@domain.tld only (no quotes, spaces, backticks, extra @): it is shown unescaped
+	emailRe    = regexp.MustCompile(`^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$`)
 	mastodonRe = regexp.MustCompile(`^@?[A-Za-z0-9_]{1,30}@[A-Za-z0-9.-]{3,253}\.[A-Za-z]{2,}$`)
 	nonDigit   = regexp.MustCompile(`\D`)
 	ctrlRe     = regexp.MustCompile(`[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]`)
@@ -268,7 +270,7 @@ func (a *App) submit(w http.ResponseWriter, r *http.Request) {
 	if p.F.Name == "" {
 		p.Errors["name"] = T["err.name"]
 	}
-	if addr, err := mail.ParseAddress(p.F.Email); err != nil || addr.Address != p.F.Email || !strings.Contains(p.F.Email[strings.LastIndex(p.F.Email, "@"):], ".") {
+	if addr, err := mail.ParseAddress(p.F.Email); err != nil || addr.Address != p.F.Email || !emailRe.MatchString(p.F.Email) {
 		p.Errors["email"] = T["err.email"]
 	}
 	if p.F.Mastodon != "" {

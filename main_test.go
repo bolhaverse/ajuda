@@ -151,10 +151,19 @@ func TestDefang(t *testing.T) {
 	if s := defang("oi @channel e @gutocarvalho"); strings.Contains(s, "@channel") || strings.Contains(s, "@gutocarvalho") {
 		t.Fatal(s)
 	}
-	for _, keep := range []string{"guto@carvalho.life", "https://bolha.us/@gutocarvalho"} {
-		if defang(keep) != keep {
-			t.Fatalf("defang broke %q", keep)
+	for _, bad := range []string{"x.@channel", "-@all", "/@here", "a@@channel", "@gutocarvalho"} {
+		if strings.Contains(defang(bad), "@c") || strings.Contains(defang(bad), "@a") || strings.Contains(defang(bad), "@h") || strings.Contains(defang(bad), "@g") {
+			t.Fatalf("defang let a mention through: %q", defang(bad))
 		}
+	}
+	r := Request{Name: "Ana @channel", Email: "ana@example.org", Mastodon: "@ana@bolha.us"}
+	mast := strings.Join(contactLines(r, defang, plain), "\n")
+	if strings.Contains(mast, "@channel") || strings.Contains(mast, " @ana") || !strings.Contains(mast, "ana@example.org") || !strings.Contains(mast, "https://bolha.us/@ana") {
+		t.Fatalf("mastodon contact block: %q", mast)
+	}
+	mm := strings.Join(contactLines(r, mdEscape, mdCode), "\n")
+	if strings.Contains(mm, "@channel") || !strings.Contains(mm, "`ana@example.org`") {
+		t.Fatalf("mattermost contact block: %q", mm)
 	}
 	if mdEscape("[x](http://e)") != `\[x\]\(http://e\)` {
 		t.Fatal(mdEscape("[x](http://e)"))

@@ -49,11 +49,12 @@ func categoryLabel(key string) string {
 	return key
 }
 
-// defang keeps user text from pinging anyone: @user, @channel, @all, @here. Only an @ that starts
-// a word counts, so e-mail addresses and https://host/@user links stay intact.
-var mentionRe = regexp.MustCompile(`(^|[^\w/.@-])@(\w)`)
+// defang neutralises every @ followed by a word character in free text (message, name, service):
+// no @user, @channel, @all or @here can survive, whatever precedes it. Validated contact fields
+// (e-mail, profile link) are not passed through it; see contactLines.
+var mentionRe = regexp.MustCompile(`@(\w)`)
 
-func defang(s string) string { return mentionRe.ReplaceAllString(s, "${1}@​${2}") }
+func defang(s string) string { return mentionRe.ReplaceAllString(s, "@\u200b$1") }
 
 func waLink(n string) string {
 	if n == "" {
@@ -71,11 +72,14 @@ func mastodonLink(h string) string {
 	return "https://" + p[1] + "/@" + p[0]
 }
 
-// contactLines: the "how to reach" block shared by all channels.
-func contactLines(r Request) []string {
-	l := []string{"Nome: " + r.Name, "E-mail: " + r.Email}
+// contactLines: the "how to reach" block shared by all channels. Only the name is free text
+// (escaped by esc). E-mail and Mastodon handle were validated in submit; the handle is shown
+// without its leading @ so it never mentions (and never adds) anyone, plus a profile link
+// (an @ after "/" is not a mention on Mastodon or Mattermost). code wraps them for Markdown.
+func contactLines(r Request, esc, code func(string) string) []string {
+	l := []string{"Nome: " + esc(r.Name), "E-mail: " + code(r.Email)}
 	if r.Mastodon != "" {
-		l = append(l, "Mastodon: "+r.Mastodon+" "+mastodonLink(r.Mastodon))
+		l = append(l, "Mastodon: "+code(strings.TrimPrefix(r.Mastodon, "@"))+" "+mastodonLink(r.Mastodon))
 	}
 	if r.WhatsApp != "" {
 		l = append(l, "WhatsApp: +"+r.WhatsApp+" "+waLink(r.WhatsApp))
@@ -99,7 +103,7 @@ func (e *EmailNotifier) Send(ctx context.Context, r Request) error {
 		b.WriteString("Serviço: " + r.Service + "\n")
 	}
 	b.WriteString("\n" + r.Message + "\n\n---\n")
-	for _, l := range contactLines(r) {
+	for _, l := range contactLines(r, plain, plain) {
 		b.WriteString(l + "\n")
 	}
 	if r.From != "" {
@@ -194,8 +198,8 @@ func mmText(r Request) string {
 	}
 	// user text inside a fenced block: no markdown, no links, no mentions
 	b.WriteString("```\n" + strings.ReplaceAll(defang(r.Message), "```", "'''") + "\n```\n")
-	for _, l := range contactLines(r) {
-		b.WriteString("- " + mdEscape(l) + "\n")
+	for _, l := range contactLines(r, mdEscape, mdCode) {
+		b.WriteString("- " + l + "\n")
 	}
 	if r.From != "" {
 		b.WriteString("- Veio de: " + mdEscape(r.From) + "\n")
@@ -207,6 +211,11 @@ func mmText(r Request) string {
 var mdSpecial = regexp.MustCompile("([\\\\`*_{}\\[\\]()#+!|>~<])")
 
 func mdEscape(s string) string { return defang(mdSpecial.ReplaceAllString(s, `\$1`)) }
+
+// mdCode: inline code for validated values (no Markdown, no autolink, no mention); they can't hold a backtick.
+func mdCode(s string) string { return "`" + strings.ReplaceAll(s, "`", "") + "`" }
+
+func plain(s string) string { return s }
 
 // ---- Mastodon -----------------------------------------------------------
 
@@ -222,8 +231,8 @@ func (m *MastodonNotifier) Send(ctx context.Context, r Request) error {
 	if r.Service != "" {
 		tail.WriteString("Serviço: " + defang(r.Service) + "\n")
 	}
-	for _, l := range contactLines(r) {
-		tail.WriteString(defang(l) + "\n")
+	for _, l := range contactLines(r, defang, plain) {
+		tail.WriteString(l + "\n")
 	}
 	msg := defang(r.Message)
 	// 500 chars on bolha.us; links count as 23, so stay well below
