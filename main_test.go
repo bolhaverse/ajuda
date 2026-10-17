@@ -151,6 +151,11 @@ func TestDefang(t *testing.T) {
 	if s := defang("oi @channel e @gutocarvalho"); strings.Contains(s, "@channel") || strings.Contains(s, "@gutocarvalho") {
 		t.Fatal(s)
 	}
+	for _, keep := range []string{"guto@carvalho.life", "https://bolha.us/@gutocarvalho"} {
+		if defang(keep) != keep {
+			t.Fatalf("defang broke %q", keep)
+		}
+	}
 	if mdEscape("[x](http://e)") != `\[x\]\(http://e\)` {
 		t.Fatal(mdEscape("[x](http://e)"))
 	}

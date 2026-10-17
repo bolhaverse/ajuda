@@ -49,10 +49,11 @@ func categoryLabel(key string) string {
 	return key
 }
 
-// defang keeps user text from pinging anyone: @user, @channel, @all, @here.
-var mentionRe = regexp.MustCompile(`@(\w)`)
+// defang keeps user text from pinging anyone: @user, @channel, @all, @here. Only an @ that starts
+// a word counts, so e-mail addresses and https://host/@user links stay intact.
+var mentionRe = regexp.MustCompile(`(^|[^\w/.@-])@(\w)`)
 
-func defang(s string) string { return mentionRe.ReplaceAllString(s, "@​$1") }
+func defang(s string) string { return mentionRe.ReplaceAllString(s, "${1}@​${2}") }
 
 func waLink(n string) string {
 	if n == "" {
@@ -262,9 +263,12 @@ func postJSON(ctx context.Context, url, bearer, idempotency string, body []byte)
 		return fmt.Errorf("request failed")
 	}
 	defer resp.Body.Close()
-	io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+	snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
 	if resp.StatusCode >= 300 {
-		return fmt.Errorf("HTTP %d", resp.StatusCode)
+		if len(snippet) > 200 {
+			snippet = snippet[:200]
+		}
+		return fmt.Errorf("HTTP %d (server %q): %q", resp.StatusCode, resp.Header.Get("Server"), snippet)
 	}
 	return nil
 }
