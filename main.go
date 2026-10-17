@@ -1,0 +1,430 @@
+// bolha-ajuda: help request form for the bolhaverse (ajuda.bolha.us / help.bolha.us).
+// One page, no JavaScript. Each request is logged and sent to every configured channel
+// (e-mail, Mattermost, Mastodon DM) in parallel; it counts as delivered if any channel works.
+package main
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"embed"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"net/mail"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+//go:embed templates static
+var assets embed.FS
+
+type Config struct {
+	Listen   string
+	Secret   []byte
+	DataDir  string
+	EnHosts  []string
+	Notifier []Notifier
+}
+
+func env(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+func loadConfig() Config {
+	c := Config{
+		Listen:  env("AJUDA_LISTEN", "127.0.0.1:8095"),
+		DataDir: env("AJUDA_DATA_DIR", "/var/lib/bolha-ajuda"),
+		EnHosts: strings.Split(env("AJUDA_EN_HOSTS", "help.bolha.us"), ","),
+	}
+	if s := os.Getenv("AJUDA_SECRET"); s != "" {
+		c.Secret = []byte(s)
+	} else {
+		c.Secret = make([]byte, 32) // tokens just won't survive a restart
+		rand.Read(c.Secret)
+		log.Print("AJUDA_SECRET not set; using a random one")
+	}
+	if h := os.Getenv("AJUDA_SMTP_HOST"); h != "" {
+		c.Notifier = append(c.Notifier, &EmailNotifier{
+			Host: h, Port: env("AJUDA_SMTP_PORT", "587"),
+			User: os.Getenv("AJUDA_SMTP_USER"), Password: os.Getenv("AJUDA_SMTP_PASSWORD"),
+			From: env("AJUDA_SMTP_FROM", os.Getenv("AJUDA_SMTP_USER")), To: os.Getenv("AJUDA_SMTP_TO"),
+		})
+	}
+	if w := os.Getenv("AJUDA_MATTERMOST_WEBHOOK"); w != "" {
+		c.Notifier = append(c.Notifier, &MattermostNotifier{Webhook: w})
+	}
+	if t := os.Getenv("AJUDA_MASTODON_TOKEN"); t != "" {
+		c.Notifier = append(c.Notifier, &MastodonNotifier{
+			Instance: env("AJUDA_MASTODON_INSTANCE", "https://bolha.us"), Token: t,
+			Mention: env("AJUDA_MASTODON_MENTION", "@gutocarvalho"),
+		})
+	}
+	return c
+}
+
+type App struct {
+	cfg   Config
+	tmpl  *template.Template
+	limit *limiter
+	logMu sync.Mutex
+}
+
+type Form struct {
+	Category, Service, Message, Name, Email, Mastodon, WhatsApp, From string
+}
+
+type page struct {
+	T      texts
+	Lang   string
+	Cats   []Category
+	F      Form
+	Errors map[string]string
+	Token  string
+	State  string // "form" | "ok" | "fail"
+	ID     string
+}
+
+func main() {
+	cfg := loadConfig()
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		log.Fatal(err)
+	}
+	names := []string{}
+	for _, n := range cfg.Notifier {
+		names = append(names, n.Name())
+	}
+	log.Printf("bolha-ajuda on %s, channels: %v", cfg.Listen, names)
+
+	app := &App{
+		cfg:   cfg,
+		tmpl:  template.Must(template.New("page.html").Funcs(template.FuncMap{"raw": func(s string) template.HTML { return template.HTML(s) }}).ParseFS(assets, "templates/page.html")),
+		limit: newLimiter(5, time.Hour),
+	}
+	static, _ := fs.Sub(assets, "static")
+	mux := http.NewServeMux()
+	mux.Handle("GET /static/", http.StripPrefix("/static/", cacheFor(http.FileServerFS(static), time.Hour)))
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { fmt.Fprintln(w, "ok") })
+	mux.HandleFunc("GET /{$}", app.form)
+	mux.HandleFunc("POST /{$}", app.submit)
+	srv := &http.Server{
+		Addr: cfg.Listen, Handler: secure(mux),
+		ReadTimeout: 15 * time.Second, WriteTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10,
+	}
+	log.Fatal(srv.ListenAndServe())
+}
+
+func cacheFor(h http.Handler, d time.Duration) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age="+strconv.Itoa(int(d.Seconds())))
+		h.ServeHTTP(w, r)
+	})
+}
+
+// secure: strict headers. script-src 'self' only so the bolha-bar (served from /__bolha/) can load.
+func secure(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hd := w.Header()
+		hd.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self' data:; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+		hd.Set("X-Content-Type-Options", "nosniff")
+		hd.Set("Referrer-Policy", "same-origin")
+		h.ServeHTTP(w, r)
+	})
+}
+
+func (a *App) render(w http.ResponseWriter, p page, status int) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	if err := a.tmpl.Execute(w, p); err != nil {
+		log.Print("template: ", err)
+	}
+}
+
+func (a *App) newPage(r *http.Request) page {
+	lang := pickLang(r.Host, r.URL.Query().Get("lang"), a.cfg.EnHosts)
+	if v := r.PostFormValue("lang"); v == "pt" || v == "en" {
+		lang = v
+	}
+	return page{T: i18n[lang], Lang: lang, Cats: categories, State: "form", Errors: map[string]string{}, Token: a.token(time.Now())}
+}
+
+func (a *App) form(w http.ResponseWriter, r *http.Request) {
+	p := a.newPage(r)
+	q := r.URL.Query()
+	p.F.From = clean(q.Get("from"), 200)
+	p.F.Service = clean(q.Get("service"), 100)
+	if p.F.Service == "" && p.F.From != "" {
+		p.F.Service = strings.TrimPrefix(hostOf(p.F.From), "www.")
+	}
+	if c := q.Get("c"); validCat(c) {
+		p.F.Category = c
+	}
+	a.render(w, p, http.StatusOK)
+}
+
+func hostOf(s string) string {
+	s = strings.TrimPrefix(strings.TrimPrefix(s, "https://"), "http://")
+	return strings.SplitN(s, "/", 2)[0]
+}
+
+func validCat(c string) bool {
+	for _, k := range categories {
+		if k.Key == c {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	mastodonRe = regexp.MustCompile(`^@?[A-Za-z0-9_]{1,30}@[A-Za-z0-9.-]{3,253}\.[A-Za-z]{2,}$`)
+	nonDigit   = regexp.MustCompile(`\D`)
+	ctrlRe     = regexp.MustCompile(`[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]`)
+)
+
+// clean trims, drops control chars (keeps \n and \t) and caps the length in runes.
+func clean(s string, max int) string {
+	s = strings.TrimSpace(ctrlRe.ReplaceAllString(s, ""))
+	if utf8.RuneCountInString(s) > max {
+		s = string([]rune(s)[:max])
+	}
+	return s
+}
+
+func oneLine(s string, max int) string {
+	return clean(strings.Join(strings.Fields(s), " "), max)
+}
+
+func (a *App) submit(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	p := a.newPage(r)
+	p.F = Form{
+		Category: r.PostFormValue("category"),
+		Service:  oneLine(r.PostFormValue("service"), 100),
+		Message:  strings.ReplaceAll(clean(r.PostFormValue("message"), 4000), "\r\n", "\n"),
+		Name:     oneLine(r.PostFormValue("name"), 100),
+		Email:    oneLine(r.PostFormValue("email"), 200),
+		Mastodon: oneLine(r.PostFormValue("mastodon"), 120),
+		WhatsApp: oneLine(r.PostFormValue("whatsapp"), 40),
+		From:     oneLine(r.PostFormValue("from"), 200),
+	}
+	T := p.T
+	ip := clientIP(r)
+
+	// honeypot: humans never see the "website" field
+	if r.PostFormValue("website") != "" {
+		log.Printf("honeypot hit from %s", ip)
+		p.State, p.ID = "ok", newID() // look successful, send nothing
+		a.render(w, p, http.StatusOK)
+		return
+	}
+	switch a.checkToken(r.PostFormValue("t"), time.Now()) {
+	case "fast":
+		p.Errors["form"] = T["err.toofast"]
+	case "bad":
+		p.Errors["form"] = T["err.expired"]
+	}
+	if !validCat(p.F.Category) {
+		p.Errors["category"] = T["err.cat"]
+	}
+	if p.F.Message == "" {
+		p.Errors["message"] = T["err.message"]
+	}
+	if p.F.Name == "" {
+		p.Errors["name"] = T["err.name"]
+	}
+	if addr, err := mail.ParseAddress(p.F.Email); err != nil || addr.Address != p.F.Email || !strings.Contains(p.F.Email[strings.LastIndex(p.F.Email, "@"):], ".") {
+		p.Errors["email"] = T["err.email"]
+	}
+	if p.F.Mastodon != "" {
+		if !mastodonRe.MatchString(p.F.Mastodon) {
+			p.Errors["mastodon"] = T["err.mastodon"]
+		} else if !strings.HasPrefix(p.F.Mastodon, "@") {
+			p.F.Mastodon = "@" + p.F.Mastodon
+		}
+	}
+	wa := nonDigit.ReplaceAllString(p.F.WhatsApp, "")
+	if p.F.WhatsApp != "" && (len(wa) < 8 || len(wa) > 15) {
+		p.Errors["whatsapp"] = T["err.whatsapp"]
+	}
+	if len(p.Errors) > 0 {
+		p.Token = a.token(time.Now().Add(-10 * time.Second)) // they already spent time on the form
+		a.render(w, p, http.StatusUnprocessableEntity)
+		return
+	}
+	if !a.limit.allow(ip) {
+		p.Errors["form"] = T["err.rate"]
+		a.render(w, p, http.StatusTooManyRequests)
+		return
+	}
+
+	req := Request{
+		ID: newID(), Time: time.Now(), Lang: p.Lang, Category: p.F.Category, Service: p.F.Service,
+		Message: p.F.Message, Name: p.F.Name, Email: p.F.Email, Mastodon: p.F.Mastodon, WhatsApp: wa,
+		IP: ip, From: p.F.From,
+	}
+	ok := a.dispatch(req)
+	p.ID = req.ID
+	if ok {
+		p.State = "ok"
+		a.render(w, p, http.StatusOK)
+	} else {
+		p.State = "fail"
+		a.render(w, p, http.StatusBadGateway)
+	}
+}
+
+// dispatch logs the request and fans it out; true if at least one channel delivered.
+func (a *App) dispatch(req Request) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	type res struct {
+		name string
+		err  error
+	}
+	out := make(chan res, len(a.cfg.Notifier))
+	for _, n := range a.cfg.Notifier {
+		go func(n Notifier) { out <- res{n.Name(), n.Send(ctx, req)} }(n)
+	}
+	delivered := map[string]string{}
+	okCount := 0
+	for range a.cfg.Notifier {
+		r := <-out
+		if r.err != nil {
+			delivered[r.name] = r.err.Error()
+			log.Printf("%s: %s failed: %v", req.ID, r.name, r.err)
+		} else {
+			delivered[r.name] = "ok"
+			okCount++
+		}
+	}
+	a.appendLog(req, delivered)
+	log.Printf("%s: %s from %s, delivered %d/%d", req.ID, req.Category, req.IP, okCount, len(a.cfg.Notifier))
+	return okCount > 0
+}
+
+func (a *App) appendLog(req Request, delivered map[string]string) {
+	a.logMu.Lock()
+	defer a.logMu.Unlock()
+	f, err := os.OpenFile(filepath.Join(a.cfg.DataDir, "requests.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		log.Print("log: ", err)
+		return
+	}
+	defer f.Close()
+	b, _ := json.Marshal(struct {
+		Request
+		Delivered map[string]string `json:"delivered"`
+	}{req, delivered})
+	f.Write(append(b, '\n'))
+}
+
+// newID: short, readable, unique enough (date + 4 random bytes).
+func newID() string {
+	b := make([]byte, 3)
+	rand.Read(b)
+	return time.Now().Format("0601") + "-" + strings.ToUpper(hex.EncodeToString(b))
+}
+
+// clientIP trusts X-Real-IP only from the local reverse proxy.
+func clientIP(r *http.Request) string {
+	host, _, _ := net.SplitHostPort(r.RemoteAddr)
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		if x := strings.TrimSpace(r.Header.Get("X-Real-IP")); net.ParseIP(x) != nil {
+			return x
+		}
+	}
+	return host
+}
+
+// ---- form token: signed timestamp (min fill time + expiry, no server state) ----
+
+const (
+	minFill = 3 * time.Second
+	maxAge  = 6 * time.Hour
+)
+
+func (a *App) token(t time.Time) string {
+	ts := strconv.FormatInt(t.Unix(), 10)
+	return ts + "." + a.sign(ts)
+}
+
+func (a *App) sign(s string) string {
+	m := hmac.New(sha256.New, a.cfg.Secret)
+	m.Write([]byte(s))
+	return hex.EncodeToString(m.Sum(nil))[:32]
+}
+
+// checkToken returns "" if fine, "fast" if sent too quickly, "bad" if invalid or expired.
+func (a *App) checkToken(tok string, now time.Time) string {
+	ts, sig, ok := strings.Cut(tok, ".")
+	if !ok || !hmac.Equal([]byte(sig), []byte(a.sign(ts))) {
+		return "bad"
+	}
+	n, err := strconv.ParseInt(ts, 10, 64)
+	if err != nil {
+		return "bad"
+	}
+	age := now.Sub(time.Unix(n, 0))
+	switch {
+	case age < minFill:
+		return "fast"
+	case age > maxAge:
+		return "bad"
+	}
+	return ""
+}
+
+// ---- rate limit: N accepted requests per IP per window, in memory ----
+
+type limiter struct {
+	mu     sync.Mutex
+	n      int
+	window time.Duration
+	hits   map[string][]time.Time
+}
+
+func newLimiter(n int, window time.Duration) *limiter {
+	return &limiter{n: n, window: window, hits: map[string][]time.Time{}}
+}
+
+func (l *limiter) allow(ip string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now()
+	keep := l.hits[ip][:0]
+	for _, t := range l.hits[ip] {
+		if now.Sub(t) < l.window {
+			keep = append(keep, t)
+		}
+	}
+	if len(keep) >= l.n {
+		l.hits[ip] = keep
+		return false
+	}
+	l.hits[ip] = append(keep, now)
+	if len(l.hits) > 10000 { // crude cap; restarts reset it anyway
+		l.hits = map[string][]time.Time{ip: l.hits[ip]}
+	}
+	return true
+}
