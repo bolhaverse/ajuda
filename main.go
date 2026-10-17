@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -301,10 +302,6 @@ func (a *App) submit(w http.ResponseWriter, r *http.Request) {
 	// is still accepted and stored, but not fanned out; one "high volume" alert per window goes instead.
 	var ok bool
 	switch {
-	case a.logFull():
-		p.Errors["form"] = T["err.rate"] // disk guard: requests.jsonl at its size cap
-		a.render(w, p, http.StatusTooManyRequests)
-		return
 	case a.global.allow("*"):
 		ok = a.dispatch(req)
 	case a.stored.allow("*"):
@@ -368,22 +365,39 @@ func (a *App) overflow(req Request) bool {
 	return true
 }
 
-const maxLogBytes = 50 << 20
+// Disk bound for the request log: rotate at maxLogBytes, keep keepLogs rotated files (~80 MB total).
+// Never refuses requests because of the log; under a flood the oldest rotated file is dropped.
+const (
+	maxLogBytes = 20 << 20
+	keepLogs    = 3
+)
 
-// logFull: requests.jsonl reached its cap (rotate/clean it by hand; nothing is ever dropped silently).
-func (a *App) logFull() bool {
-	st, err := os.Stat(filepath.Join(a.cfg.DataDir, "requests.jsonl"))
-	if err == nil && st.Size() >= maxLogBytes {
-		log.Printf("requests.jsonl is at its %d MB cap; refusing new requests", maxLogBytes>>20)
-		return true
+func (a *App) rotateLog(path string) {
+	st, err := os.Stat(path)
+	if err != nil || st.Size() < maxLogBytes {
+		return
 	}
-	return false
+	rotated := filepath.Join(a.cfg.DataDir, "requests-"+time.Now().Format("20060102-150405")+".jsonl")
+	if err := os.Rename(path, rotated); err != nil {
+		log.Print("rotate: ", err)
+		return
+	}
+	log.Printf("requests.jsonl rotated to %s", filepath.Base(rotated))
+	old, _ := filepath.Glob(filepath.Join(a.cfg.DataDir, "requests-*.jsonl"))
+	sort.Strings(old) // timestamped names sort by age
+	for len(old) > keepLogs {
+		log.Printf("dropping old request log %s", filepath.Base(old[0]))
+		os.Remove(old[0])
+		old = old[1:]
+	}
 }
 
 func (a *App) appendLog(req Request, delivered map[string]string) {
 	a.logMu.Lock()
 	defer a.logMu.Unlock()
-	f, err := os.OpenFile(filepath.Join(a.cfg.DataDir, "requests.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	path := filepath.Join(a.cfg.DataDir, "requests.jsonl")
+	a.rotateLog(path)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		log.Print("log: ", err)
 		return

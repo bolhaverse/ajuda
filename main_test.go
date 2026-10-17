@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"net/mail"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -229,5 +231,23 @@ func TestOverflowCeiling(t *testing.T) {
 	}
 	if w := post(a, "ajuda.bolha.us", validForm(a)); w.Code != http.StatusTooManyRequests {
 		t.Fatalf("past the storage ceiling: want 429, got %d", w.Code)
+	}
+}
+
+func TestLogRotation(t *testing.T) {
+	a := testApp(t, &fakeNotifier{name: "n"})
+	dir := a.cfg.DataDir
+	big := strings.Repeat("x", maxLogBytes)
+	for i := 0; i < keepLogs+2; i++ {
+		os.WriteFile(filepath.Join(dir, "requests.jsonl"), []byte(big), 0o600)
+		a.appendLog(Request{ID: fmt.Sprint(i)}, nil)
+		time.Sleep(1100 * time.Millisecond) // rotated names have second resolution
+	}
+	old, _ := filepath.Glob(filepath.Join(dir, "requests-*.jsonl"))
+	if len(old) != keepLogs {
+		t.Fatalf("want %d rotated logs, got %d", keepLogs, len(old))
+	}
+	if st, _ := os.Stat(filepath.Join(dir, "requests.jsonl")); st.Size() >= maxLogBytes {
+		t.Fatal("current log must be fresh after rotation")
 	}
 }
