@@ -86,7 +86,9 @@ type App struct {
 	global *limiter
 	// alerted: at most one "high volume" alert per window
 	alerted *limiter
-	logMu   sync.Mutex
+	// stored: hard ceiling on overflow requests kept on disk per window
+	stored *limiter
+	logMu  sync.Mutex
 }
 
 type Form struct {
@@ -121,6 +123,7 @@ func main() {
 		limit:   newLimiter(5, time.Hour),
 		global:  newLimiter(60, time.Hour),
 		alerted: newLimiter(1, time.Hour),
+		stored:  newLimiter(1000, time.Hour),
 	}
 	static, _ := fs.Sub(assets, "static")
 	mux := http.NewServeMux()
@@ -297,10 +300,19 @@ func (a *App) submit(w http.ResponseWriter, r *http.Request) {
 	// Over the global budget (a flood, or a real outage with many people asking at once) the request
 	// is still accepted and stored, but not fanned out; one "high volume" alert per window goes instead.
 	var ok bool
-	if a.global.allow("*") {
+	switch {
+	case a.logFull():
+		p.Errors["form"] = T["err.rate"] // disk guard: requests.jsonl at its size cap
+		a.render(w, p, http.StatusTooManyRequests)
+		return
+	case a.global.allow("*"):
 		ok = a.dispatch(req)
-	} else {
+	case a.stored.allow("*"):
 		ok = a.overflow(req)
+	default: // way past any plausible real demand: refuse instead of filling the disk
+		p.Errors["form"] = T["err.rate"]
+		a.render(w, p, http.StatusTooManyRequests)
+		return
 	}
 	p.ID = req.ID
 	if ok {
@@ -354,6 +366,18 @@ func (a *App) overflow(req Request) bool {
 	}
 	a.dispatch(alert)
 	return true
+}
+
+const maxLogBytes = 50 << 20
+
+// logFull: requests.jsonl reached its cap (rotate/clean it by hand; nothing is ever dropped silently).
+func (a *App) logFull() bool {
+	st, err := os.Stat(filepath.Join(a.cfg.DataDir, "requests.jsonl"))
+	if err == nil && st.Size() >= maxLogBytes {
+		log.Printf("requests.jsonl is at its %d MB cap; refusing new requests", maxLogBytes>>20)
+		return true
+	}
+	return false
 }
 
 func (a *App) appendLog(req Request, delivered map[string]string) {

@@ -41,6 +41,7 @@ func testApp(t *testing.T, ns ...Notifier) *App {
 		limit:   newLimiter(5, time.Hour),
 		global:  newLimiter(60, time.Hour),
 		alerted: newLimiter(1, time.Hour),
+		stored:  newLimiter(1000, time.Hour),
 	}
 }
 
@@ -216,5 +217,17 @@ func TestGlobalOverflowStillAccepts(t *testing.T) {
 	post(a, "ajuda.bolha.us", validForm(a))
 	if len(n.got) != 2 {
 		t.Fatal("only one high-volume alert per window")
+	}
+}
+
+func TestOverflowCeiling(t *testing.T) {
+	a := testApp(t, &fakeNotifier{name: "n"})
+	a.global = newLimiter(0, time.Hour)
+	a.stored = newLimiter(1, time.Hour)
+	if w := post(a, "ajuda.bolha.us", validForm(a)); w.Code != 200 {
+		t.Fatal("first overflow request is stored")
+	}
+	if w := post(a, "ajuda.bolha.us", validForm(a)); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("past the storage ceiling: want 429, got %d", w.Code)
 	}
 }
