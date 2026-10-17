@@ -181,6 +181,11 @@ type MattermostNotifier struct{ Webhook string }
 func (m *MattermostNotifier) Name() string { return "mattermost" }
 
 func (m *MattermostNotifier) Send(ctx context.Context, r Request) error {
+	body, _ := json.Marshal(map[string]string{"text": mmText(r), "username": "bolha ajuda"})
+	return postJSON(ctx, m.Webhook, "", "", body)
+}
+
+func mmText(r Request) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "#### %s · pedido `%s`\n", categoryLabel(r.Category), r.ID)
 	if r.Service != "" {
@@ -195,8 +200,7 @@ func (m *MattermostNotifier) Send(ctx context.Context, r Request) error {
 		b.WriteString("- Veio de: " + mdEscape(r.From) + "\n")
 	}
 	b.WriteString("\nResponda pelo e-mail (Reply-To já aponta para a pessoa).")
-	body, _ := json.Marshal(map[string]string{"text": b.String(), "username": "bolha ajuda"})
-	return postJSON(ctx, m.Webhook, "", "", body)
+	return b.String()
 }
 
 var mdSpecial = regexp.MustCompile("([\\\\`*_{}\\[\\]()#+!|>~<])")
