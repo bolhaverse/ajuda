@@ -23,7 +23,7 @@ links here with `?from=<page>`, which pre-fills the service field.
 - Language: `help.*` hosts (`AJUDA_EN_HOSTS`) default to English, everything else to Portuguese;
   `?lang=pt|en` switches.
 - Abuse protection without third parties: hidden honeypot field, signed form token (min 3 s to fill,
-  expires after 6 h), 5 accepted requests per IP per hour, size limits. User text is defanged so it
+  expires after 6 h), 5 accepted requests per IP (IPv6 per /64) and 60 overall per hour, size limits. User text is defanged so it
   can't @mention anyone (Mastodon, Mattermost `@channel`) or inject Markdown.
 - Run it somewhere independent from the services it helps with: it must be up when they are down.
 

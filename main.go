@@ -82,7 +82,9 @@ type App struct {
 	cfg   Config
 	tmpl  *template.Template
 	limit *limiter
-	logMu sync.Mutex
+	// global caps notifications for everyone, so a botnet can't flood the channels
+	global *limiter
+	logMu  sync.Mutex
 }
 
 type Form struct {
@@ -112,9 +114,10 @@ func main() {
 	log.Printf("bolha-ajuda on %s, channels: %v", cfg.Listen, names)
 
 	app := &App{
-		cfg:   cfg,
-		tmpl:  template.Must(template.New("page.html").Funcs(template.FuncMap{"raw": func(s string) template.HTML { return template.HTML(s) }}).ParseFS(assets, "templates/page.html")),
-		limit: newLimiter(5, time.Hour),
+		cfg:    cfg,
+		tmpl:   template.Must(template.New("page.html").Funcs(template.FuncMap{"raw": func(s string) template.HTML { return template.HTML(s) }}).ParseFS(assets, "templates/page.html")),
+		limit:  newLimiter(5, time.Hour),
+		global: newLimiter(60, time.Hour),
 	}
 	static, _ := fs.Sub(assets, "static")
 	mux := http.NewServeMux()
@@ -207,6 +210,11 @@ func clean(s string, max int) string {
 	return s
 }
 
+// normalizeNL turns CRLF and lone CR into LF (no bare CR ever reaches a notification).
+func normalizeNL(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+}
+
 func oneLine(s string, max int) string {
 	return clean(strings.Join(strings.Fields(s), " "), max)
 }
@@ -221,7 +229,7 @@ func (a *App) submit(w http.ResponseWriter, r *http.Request) {
 	p.F = Form{
 		Category: r.PostFormValue("category"),
 		Service:  oneLine(r.PostFormValue("service"), 100),
-		Message:  strings.ReplaceAll(clean(r.PostFormValue("message"), 4000), "\r\n", "\n"),
+		Message:  clean(normalizeNL(r.PostFormValue("message")), 4000),
 		Name:     oneLine(r.PostFormValue("name"), 100),
 		Email:    oneLine(r.PostFormValue("email"), 200),
 		Mastodon: oneLine(r.PostFormValue("mastodon"), 120),
@@ -272,7 +280,7 @@ func (a *App) submit(w http.ResponseWriter, r *http.Request) {
 		a.render(w, p, http.StatusUnprocessableEntity)
 		return
 	}
-	if !a.limit.allow(ip) {
+	if !a.limit.allow(limitKey(ip)) || !a.global.allow("*") {
 		p.Errors["form"] = T["err.rate"]
 		a.render(w, p, http.StatusTooManyRequests)
 		return
@@ -423,8 +431,26 @@ func (l *limiter) allow(ip string) bool {
 		return false
 	}
 	l.hits[ip] = append(keep, now)
-	if len(l.hits) > 10000 { // crude cap; restarts reset it anyway
-		l.hits = map[string][]time.Time{ip: l.hits[ip]}
+	if len(l.hits) > 10000 {
+		l.evict(now)
 	}
 	return true
+}
+
+// evict drops keys whose hits are all outside the window (never resets live entries).
+func (l *limiter) evict(now time.Time) {
+	for k, ts := range l.hits {
+		if len(ts) == 0 || now.Sub(ts[len(ts)-1]) >= l.window {
+			delete(l.hits, k)
+		}
+	}
+}
+
+// limitKey groups IPv6 clients by /64 (one host usually owns the whole prefix).
+func limitKey(ip string) string {
+	p := net.ParseIP(ip)
+	if p == nil || p.To4() != nil {
+		return ip
+	}
+	return p.Mask(net.CIDRMask(64, 128)).String() + "/64"
 }

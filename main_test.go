@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"html/template"
 	"net/http"
 	"net/http/httptest"
+	"net/mail"
 	"net/url"
 	"strings"
 	"sync"
@@ -34,9 +36,10 @@ func (f *fakeNotifier) Send(_ context.Context, r Request) error {
 func testApp(t *testing.T, ns ...Notifier) *App {
 	t.Helper()
 	return &App{
-		cfg:   Config{Secret: []byte("s"), DataDir: t.TempDir(), EnHosts: []string{"help.bolha.us"}, Notifier: ns},
-		tmpl:  template.Must(template.New("page.html").Funcs(template.FuncMap{"raw": func(s string) template.HTML { return template.HTML(s) }}).ParseFS(assets, "templates/page.html")),
-		limit: newLimiter(5, time.Hour),
+		cfg:    Config{Secret: []byte("s"), DataDir: t.TempDir(), EnHosts: []string{"help.bolha.us"}, Notifier: ns},
+		tmpl:   template.Must(template.New("page.html").Funcs(template.FuncMap{"raw": func(s string) template.HTML { return template.HTML(s) }}).ParseFS(assets, "templates/page.html")),
+		limit:  newLimiter(5, time.Hour),
+		global: newLimiter(60, time.Hour),
 	}
 }
 
@@ -158,5 +161,34 @@ func TestFormPrefill(t *testing.T) {
 	b := w.Body.String()
 	if !strings.Contains(b, `value="pixelfed.bolha.photos"`) || !strings.Contains(b, `value="down" required checked`) {
 		t.Fatal("prefill from bolha-bar link")
+	}
+}
+
+func TestHeaderAndBodySafety(t *testing.T) {
+	got := (&mail.Address{Name: `x <evil@example.com>, y`, Address: "ana@example.org"}).String()
+	if a, err := mail.ParseAddressList(got); err != nil || len(a) != 1 || a[0].Address != "ana@example.org" {
+		t.Fatalf("Reply-To must stay a single address: %q", got)
+	}
+	body := qp("linha\r.\rQUIT\r\nfim\n")
+	if strings.Contains(strings.ReplaceAll(body, "\r\n", ""), "\r") || strings.Contains(strings.ReplaceAll(body, "\r\n", ""), "\n") {
+		t.Fatalf("bare CR/LF in body: %q", body)
+	}
+	if normalizeNL("a\rb\r\nc") != "a\nb\nc" {
+		t.Fatal("normalizeNL")
+	}
+}
+
+func TestLimiterKeysAndEviction(t *testing.T) {
+	if limitKey("2001:db8:1:2:aaaa::1") != limitKey("2001:db8:1:2:bbbb::9") || limitKey("1.2.3.4") != "1.2.3.4" {
+		t.Fatal("IPv6 must be grouped by /64")
+	}
+	l := newLimiter(1, time.Hour)
+	l.allow("busy")
+	for i := 0; i < 10001; i++ {
+		l.hits[fmt.Sprint("old", i)] = []time.Time{time.Now().Add(-2 * time.Hour)}
+	}
+	l.allow("trigger")
+	if l.allow("busy") {
+		t.Fatal("eviction must not reset live entries")
 	}
 }

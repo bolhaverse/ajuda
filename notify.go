@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"mime/quotedprintable"
 	"net"
 	"net/http"
+	"net/mail"
 	"net/smtp"
 	"regexp"
 	"strings"
@@ -107,14 +109,14 @@ func (e *EmailNotifier) Send(ctx context.Context, r Request) error {
 
 	msg := "From: " + e.From + "\r\n" +
 		"To: " + e.To + "\r\n" +
-		"Reply-To: " + mime.QEncoding.Encode("utf-8", r.Name) + " <" + r.Email + ">\r\n" +
+		"Reply-To: " + (&mail.Address{Name: r.Name, Address: r.Email}).String() + "\r\n" +
 		"Subject: " + mime.QEncoding.Encode("utf-8", subject) + "\r\n" +
 		"Date: " + r.Time.Format(time.RFC1123Z) + "\r\n" +
 		"Message-ID: <" + r.ID + "@ajuda.bolha.us>\r\n" +
 		"MIME-Version: 1.0\r\n" +
 		"Content-Type: text/plain; charset=utf-8\r\n" +
-		"Content-Transfer-Encoding: 8bit\r\n" +
-		"\r\n" + strings.ReplaceAll(b.String(), "\n", "\r\n")
+		"Content-Transfer-Encoding: quoted-printable\r\n" +
+		"\r\n" + qp(b.String())
 
 	d := net.Dialer{Timeout: 10 * time.Second}
 	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(e.Host, e.Port))
@@ -153,6 +155,16 @@ func (e *EmailNotifier) Send(ctx context.Context, r Request) error {
 		return err
 	}
 	return c.Quit()
+}
+
+// qp encodes the body as quoted-printable with CRLF line breaks: no bare CR/LF reaches SMTP.
+func qp(s string) string {
+	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+	var buf bytes.Buffer
+	w := quotedprintable.NewWriter(&buf)
+	io.WriteString(w, strings.ReplaceAll(s, "\n", "\r\n"))
+	w.Close()
+	return buf.String()
 }
 
 func addrOnly(a string) string {
