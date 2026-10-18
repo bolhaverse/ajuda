@@ -45,9 +45,12 @@
       {{with .Errors.category}}<p class="err">{{.}}</p>{{end}}
     </fieldset>
 
+    <p class="hint account-hint">{{raw (index .T "account.hint")}}</p>
+
     <div class="field">
-      <label for="service">{{.T.service}} <span class="opt">{{.T.optional}}</span></label>
+      <label for="service">{{.T.service}} <span class="opt opt-service">{{.T.optional}}</span><span class="req req-account">{{.T.required}}</span></label>
       <input id="service" name="service" value="{{.F.Service}}" placeholder="{{index .T "service.ph"}}" maxlength="100" autocomplete="off">
+      {{with .Errors.service}}<p class="err">{{.}}</p>{{end}}
     </div>
 
     <div class="field">

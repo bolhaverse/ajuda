@@ -283,3 +283,18 @@ func TestDeferredNeverPrunedAndBounded(t *testing.T) {
 		t.Fatal("deferred.jsonl must never be rotated or truncated")
 	}
 }
+
+func TestAccountNeedsService(t *testing.T) {
+	n := &fakeNotifier{name: "n"}
+	a := testApp(t, n)
+	v := validForm(a)
+	v.Set("category", "account")
+	v.Set("service", "")
+	if w := post(a, "ajuda.bolha.us", v); w.Code != 422 || !strings.Contains(w.Body.String(), "qual serviço você quer a conta") {
+		t.Fatalf("account without service must be refused, got %d", w.Code)
+	}
+	v.Set("service", "bolha.tube")
+	if w := post(a, "ajuda.bolha.us", v); w.Code != 200 || len(n.got) != 1 || n.got[0].Category != "account" {
+		t.Fatal("account request with service must go through")
+	}
+}

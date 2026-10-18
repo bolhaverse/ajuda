@@ -264,6 +264,9 @@ func (a *App) submit(w http.ResponseWriter, r *http.Request) {
 	if !validCat(p.F.Category) {
 		p.Errors["category"] = T["err.cat"]
 	}
+	if p.F.Category == "account" && p.F.Service == "" {
+		p.Errors["service"] = T["err.service"]
+	}
 	if p.F.Message == "" {
 		p.Errors["message"] = T["err.message"]
 	}

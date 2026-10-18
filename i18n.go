@@ -12,6 +12,7 @@ var categories = []Category{
 	{"problem", "🐞"},
 	{"down", "🔥"},
 	{"help", "🙋"},
+	{"account", "🔑"},
 }
 
 type texts map[string]string
@@ -31,7 +32,11 @@ var i18n = map[string]texts{
 		"cat.down":      "Serviço fora do ar",
 		"cat.down.d":    "um site ou app da bolha não abre",
 		"cat.help":      "Preciso de ajuda",
-		"cat.help.d":    "dúvida, conta, acesso, qualquer coisa",
+		"cat.help.d":    "dúvida, acesso, qualquer coisa",
+		"cat.account":   "Pedir conta ou convite",
+		"cat.account.d": "cadastro para aprovar, convite para entrar",
+		"account.hint":  "Diga em qual serviço e, se já se cadastrou, com qual usuário. <strong>PeerTube e Pixelfed</strong>: aprovamos o cadastro que você fez lá. <strong>WriteFreely e BookWyrm</strong>: mandamos um convite para o seu e-mail.",
+		"err.service":   "Diga em qual serviço você quer a conta.",
 		"service":       "Qual serviço?",
 		"service.ph":    "ex.: bolha.us, pixelfed, mattermost",
 		"message":       "Descreva",
@@ -79,7 +84,11 @@ var i18n = map[string]texts{
 		"cat.down":      "Service is down",
 		"cat.down.d":    "a bolha site or app won't load",
 		"cat.help":      "I need help",
-		"cat.help.d":    "a question, account, access, anything",
+		"cat.help.d":    "a question, access, anything",
+		"cat.account":   "Request an account or invite",
+		"cat.account.d": "sign-up to approve, invite to join",
+		"account.hint":  "Tell us which service and, if you already signed up, your username. <strong>PeerTube and Pixelfed</strong>: we approve the sign-up you made there. <strong>WriteFreely and BookWyrm</strong>: we send an invite to your e-mail.",
+		"err.service":   "Tell us which service you want an account on.",
 		"service":       "Which service?",
 		"service.ph":    "e.g. bolha.us, pixelfed, mattermost",
 		"message":       "Describe it",
