@@ -23,6 +23,7 @@ legend,.sub,.field label{font-weight:700;font-size:.95rem}
 legend{margin-bottom:10px;padding:0}
 .sub{margin:26px 0 12px;padding-top:18px;border-top:1px solid var(--border)}
 .cats{display:grid;gap:10px}
+@media (min-width:620px){.cats{grid-template-columns:1fr 1fr}.cats legend,.cats .err{grid-column:1/-1}}
 .cat{position:relative;display:flex;align-items:center;gap:14px;padding:14px 16px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2);cursor:pointer;transition:border-color .12s,background .12s}
 .cat:hover{border-color:var(--border-strong)}
 .cat input{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none}

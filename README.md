@@ -3,7 +3,7 @@
 Help request form for the [bolhaverse](https://bolha.io) community:
 **[ajuda.bolha.us](https://ajuda.bolha.us)** (Portuguese) and **[help.bolha.us](https://help.bolha.us)** (English).
 
-Someone picks what is going on (*I found a problem*, *service is down*, *I need help*, *request an account or invite*: the service field is then required), describes it and
+Someone picks what is going on (*I found a problem*, *service is down*, *I need help*, *request an account or invite*, which makes the service field required; *suggest an improvement*, *suggest a new service*), describes it and
 leaves a way to be reached (name and e-mail required; Mastodon and WhatsApp optional). The request is
 sent at once, in parallel, to every configured channel:
 

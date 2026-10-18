@@ -298,3 +298,19 @@ func TestAccountNeedsService(t *testing.T) {
 		t.Fatal("account request with service must go through")
 	}
 }
+
+func TestIdeaCategories(t *testing.T) {
+	for _, c := range []string{"idea", "newservice"} {
+		n := &fakeNotifier{name: "n"}
+		a := testApp(t, n)
+		v := validForm(a)
+		v.Set("category", c)
+		v.Set("service", "")
+		if w := post(a, "help.bolha.us", v); w.Code != 200 || len(n.got) != 1 {
+			t.Fatalf("%s: got %d", c, w.Code)
+		}
+		if categoryLabel(c) == c {
+			t.Fatalf("%s has no label", c)
+		}
+	}
+}
