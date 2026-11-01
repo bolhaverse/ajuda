@@ -48,8 +48,12 @@ links here with `?from=<page>`, which pre-fills the service field.
 
 ```sh
 go test ./...
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o bolha-ajuda .
+make build
 ```
+
+`make build` stamps the version from the git tag. To see what a binary is: `bolha-ajuda -version`. The running version is also in the log at startup. Changes are in [CHANGELOG.md](CHANGELOG.md).
+
+To release: add the section to `CHANGELOG.md`, tag `vX.Y.Z`, push the tag and build.
 
 `contrib/bolha-ajuda.service` is a hardened systemd unit (`EnvironmentFile=/etc/bolha-ajuda/env`,
 `StateDirectory=bolha-ajuda`). Templates and CSS are embedded in the binary.

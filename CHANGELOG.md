@@ -1,0 +1,15 @@
+# Changelog
+
+All notable changes to bolha-ajuda. Versions follow [SemVer](https://semver.org/).
+
+## v0.1.0 — 2026-10-31
+
+First tagged version: what has been running on ajuda.bolha.us and help.bolha.us, plus version reporting.
+
+### Added
+- Help form in Portuguese and English, with no JavaScript and a strict CSP.
+- Delivery to e-mail, Mattermost and Mastodon DM, counted as delivered if one channel works.
+- Categories: problem, service down, help, account or invite, improvement, new service.
+- Protection without third parties: honeypot, signed form token, per-IP and global limits.
+- `requests.jsonl` with rotation, and `deferred.jsonl` for undelivered requests.
+- `-version` flag, version in the startup log, and `make build`.

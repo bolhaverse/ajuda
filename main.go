@@ -107,7 +107,14 @@ type page struct {
 	ID     string
 }
 
+// version is set at build time, see the Makefile.
+var version = "dev"
+
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "-version" {
+		fmt.Println(version)
+		return
+	}
 	cfg := loadConfig()
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		log.Fatal(err)
@@ -116,7 +123,7 @@ func main() {
 	for _, n := range cfg.Notifier {
 		names = append(names, n.Name())
 	}
-	log.Printf("bolha-ajuda on %s, channels: %v", cfg.Listen, names)
+	log.Printf("bolha-ajuda %s on %s, channels: %v", version, cfg.Listen, names)
 
 	app := &App{
 		cfg:     cfg,
