@@ -108,9 +108,6 @@ type page struct {
 	ID      string
 }
 
-// version is set at build time, see the Makefile.
-var version = "dev"
-
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "-version" {
 		fmt.Println(version)
