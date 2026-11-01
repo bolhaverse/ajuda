@@ -62,3 +62,4 @@ footer a:hover{color:var(--accent-strong)}
 .req-account{display:none}
 .card:has(input[name=category][value=account]:checked) .req-account{display:inline}
 .card:has(input[name=category][value=account]:checked) .opt-service{display:none}
+footer .version{color:var(--text-dim)}

@@ -97,14 +97,15 @@ type Form struct {
 }
 
 type page struct {
-	T      texts
-	Lang   string
-	Cats   []Category
-	F      Form
-	Errors map[string]string
-	Token  string
-	State  string // "form" | "ok" | "fail"
-	ID     string
+	Version string
+	T       texts
+	Lang    string
+	Cats    []Category
+	F       Form
+	Errors  map[string]string
+	Token   string
+	State   string // "form" | "ok" | "fail"
+	ID      string
 }
 
 // version is set at build time, see the Makefile.
@@ -178,7 +179,7 @@ func (a *App) newPage(r *http.Request) page {
 	if v := r.PostFormValue("lang"); v == "pt" || v == "en" {
 		lang = v
 	}
-	return page{T: i18n[lang], Lang: lang, Cats: categories, State: "form", Errors: map[string]string{}, Token: a.token(time.Now())}
+	return page{Version: version, T: i18n[lang], Lang: lang, Cats: categories, State: "form", Errors: map[string]string{}, Token: a.token(time.Now())}
 }
 
 func (a *App) form(w http.ResponseWriter, r *http.Request) {
