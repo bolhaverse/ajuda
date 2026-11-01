@@ -4,7 +4,7 @@ All notable changes to bolha-ajuda. Versions follow [SemVer](https://semver.org/
 
 ## 0.1.1 - 2026-10-31
 
-- Versions are now `X.Y.Z-BUILD`, from the `VERSION` file and the CI pipeline. CI publishes each binary to the package registry.
+- Versions are now `X.Y.Z-BUILD`, from the `VERSION` file and the CI pipeline. CI keeps each binary as a job artifact.
 
 ## v0.1.0 — 2026-10-31
 

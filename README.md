@@ -47,7 +47,7 @@ To update: build again, install the binary and run `sudo systemctl restart bolha
 
 Versions look like `X.Y.Z-BUILD`. `X.Y.Z` is in the `VERSION` file and follows SemVer, and `BUILD` is the GitLab pipeline number. A local build shows `X.Y.Z-dev`. The page footer and `bolha-ajuda -version` show the version.
 
-CI publishes each build to the [package registry](https://gitlab.gutocarvalho.net/open/bolha-ajuda/-/packages), and `make deploy V=X.Y.Z-BUILD` installs it on the host. If GitLab is down, `make build` and copy the binary by hand: it shows `-dev` until the next CI build.
+CI keeps each binary as a job artifact, and `make deploy` installs the latest one on the host. If GitLab is down, `make build` and copy the binary by hand: it shows `-dev` until the next CI build.
 
 ### Settings
 

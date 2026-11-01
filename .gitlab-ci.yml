@@ -1,5 +1,5 @@
-# Tests, builds the binary and publishes it to this project's package registry.
-# The version is in the VERSION file; each build is published as X.Y.Z-BUILD.
+# Tests and builds the binary, kept as a job artifact.
+# The version is in the VERSION file; each build is X.Y.Z-BUILD.
 stages: [test, build]
 
 test:
@@ -16,13 +16,11 @@ build:
   image: golang:1.27-alpine
   variables:
     CGO_ENABLED: "0"
-  before_script:
-    - apk add --no-cache curl
   script:
-    - V="$(cat VERSION)-$CI_PIPELINE_ID"
     - go build -trimpath -ldflags="-s -w -X main.build=$CI_PIPELINE_ID" -o bolha-ajuda .
-    - >-
-      curl -fsS --header "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file bolha-ajuda "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/bolha-ajuda/$V/bolha-ajuda"
-    - echo "published bolha-ajuda $V"
+    - ./bolha-ajuda -version 2>/dev/null || true
+  artifacts:
+    paths: [bolha-ajuda]
+    expire_in: never
   rules:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
