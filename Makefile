@@ -1,4 +1,4 @@
-ARTIFACT := https://gitlab.gutocarvalho.net/api/v4/projects/open%2Fbolha-ajuda/jobs/artifacts/main/raw/bolha-ajuda?job=build
+ARTIFACT := https://gitlab.gutocarvalho.net/api/v4/projects/open%2Fbolha%2Fajuda/jobs/artifacts/main/raw/bolha-ajuda?job=build
 HOST ?= kuma-claude
 
 build:
