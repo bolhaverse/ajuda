@@ -21,7 +21,8 @@ build:
   script:
     - V="$(cat VERSION)-$CI_PIPELINE_ID"
     - go build -trimpath -ldflags="-s -w -X main.build=$CI_PIPELINE_ID" -o bolha-ajuda .
-    - curl -fsS --header "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file bolha-ajuda "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/bolha-ajuda/$V/bolha-ajuda"
+    - >-
+      curl -fsS --header "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file bolha-ajuda "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/bolha-ajuda/$V/bolha-ajuda"
     - echo "published bolha-ajuda $V"
   rules:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
