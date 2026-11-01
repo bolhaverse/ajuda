@@ -43,6 +43,10 @@ You need Go and a Linux server with systemd. There is no prebuilt image yet.
 
 To update: build again, install the binary and run `sudo systemctl restart bolha-ajuda`. To see what you are running: `bolha-ajuda -version`. Changes are in [CHANGELOG.md](CHANGELOG.md).
 
+### Versions
+
+The version comes from `git describe` at build time, such as `v0.1.0-2-gac79165`: the latest tag, the commits since it and the current commit. It shows in the page footer and in `bolha-ajuda -version`. A build without the Makefile shows `dev`.
+
 ### Settings
 
 | Variable | Required | Default | What it is |
