@@ -13,7 +13,7 @@ You need Go and a Linux server with systemd. There is no prebuilt image yet.
 1. Build it:
 
    ```sh
-   git clone https://gitlab.gutocarvalho.net/open/bolha-ajuda.git
+   git clone https://gitlab.gutocarvalho.net/open/bolha/ajuda.git
    cd bolha-ajuda
    make build
    ```
