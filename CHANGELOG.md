@@ -2,7 +2,11 @@
 
 All notable changes to bolha-ajuda. Versions follow [SemVer](https://semver.org/).
 
-## 0.1.1 - 2026-10-31
+## 0.1.2 — 2026-11-06
+
+- Release notes page (`/release-notes`, linked in the footer as "novidades" / "release notes"), built from this file, and the same data as JSON at `/release-notes.json`.
+
+## 0.1.1 — 2026-10-31
 
 - Versions are now `X.Y.Z-BUILD`, from the `VERSION` file and the CI pipeline. CI keeps each binary as a job artifact.
 

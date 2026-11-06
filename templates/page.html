@@ -86,6 +86,14 @@
     <button type="submit" class="send">{{.T.send}}</button>
     <p class="fine">{{.T.privacy}}</p>
   </form>
+{{else if eq .State "notes"}}
+  <header class="hero">
+    <p class="kicker">{{.T.kicker}}</p>
+    <h1>{{index .T "notes.h1"}}</h1>
+    <p class="lede">{{index .T "notes.lede"}}</p>
+  </header>
+  <div class="card">{{.Notes}}</div>
+  <p><a class="again" href="./?lang={{.Lang}}">← {{.T.title}}</a></p>
 {{else}}
   <header class="hero">
     <p class="kicker">{{.T.kicker}}</p>
@@ -105,6 +113,7 @@
     <a href="https://status.bolha.us/">{{.T.status}}</a>
     <a href="https://bolha.tools/">{{.T.services}}</a>
     <a href="https://bolha.io/">bolha.io</a>
+    <a href="/release-notes?lang={{.Lang}}">{{.T.notes}}</a>
     <a href="https://gitlab.gutocarvalho.net/open/bolha/ajuda/-/pipelines">bolha-ajuda {{.Version}}</a>
   </footer>
 </div>

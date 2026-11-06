@@ -63,3 +63,12 @@ footer a:hover{color:var(--accent-strong)}
 .card:has(input[name=category][value=account]:checked) .req-account{display:inline}
 .card:has(input[name=category][value=account]:checked) .opt-service{display:none}
 footer .version{color:var(--text-dim)}
+/* release notes (shared relnotes markup) */
+.relnotes .release{padding:4px 0 10px}
+.relnotes .release+.release{border-top:1px solid var(--border);padding-top:14px}
+.relnotes h2{margin:0 0 6px;font-family:var(--mono);font-size:1.05rem}
+.relnotes .when{color:var(--text-faint);font-weight:500;font-size:.85rem}
+.relnotes h3{margin:10px 0 4px;font-family:var(--mono);font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;color:var(--text-dim)}
+.relnotes ul{margin:4px 0 6px;padding-left:20px;line-height:1.55}
+.relnotes .summary{margin:4px 0;color:var(--text-dim)}
+.relnotes code{font-family:var(--mono);font-size:.9em}

@@ -75,6 +75,9 @@ var i18n = map[string]texts{
 		"err.rate":         "Muitos pedidos seguidos. Espere um pouco e tente de novo.",
 		"status":           "status dos serviços",
 		"services":         "todos os serviços",
+		"notes":            "novidades",
+		"notes.h1":         "Novidades",
+		"notes.lede":       "O que mudou em cada versão do formulário de ajuda.",
 	},
 	"en": {
 		"lang":             "en",
@@ -131,6 +134,9 @@ var i18n = map[string]texts{
 		"err.rate":         "Too many requests in a row. Wait a bit and try again.",
 		"status":           "service status",
 		"services":         "all services",
+		"notes":            "release notes",
+		"notes.h1":         "Release notes",
+		"notes.lede":       "What changed in each version of the help form.",
 	},
 }
 

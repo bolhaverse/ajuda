@@ -27,6 +27,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"gitlab.gutocarvalho.net/open/bolha/ajuda/internal/relnotes"
 )
 
 //go:embed templates static
@@ -104,7 +106,8 @@ type page struct {
 	F       Form
 	Errors  map[string]string
 	Token   string
-	State   string // "form" | "ok" | "fail"
+	State   string // "form" | "ok" | "fail" | "notes"
+	Notes   template.HTML
 	ID      string
 }
 
@@ -136,6 +139,8 @@ func main() {
 	mux.Handle("GET /static/", http.StripPrefix("/static/", cacheFor(http.FileServerFS(static), time.Hour)))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { fmt.Fprintln(w, "ok") })
 	mux.HandleFunc("GET /{$}", app.form)
+	mux.HandleFunc("GET /release-notes", app.notes)
+	mux.Handle("GET /release-notes.json", relnotes.JSONHandler("bolha-ajuda", version, releases))
 	mux.HandleFunc("POST /{$}", app.submit)
 	srv := &http.Server{
 		Addr: cfg.Listen, Handler: secure(mux),
@@ -177,6 +182,13 @@ func (a *App) newPage(r *http.Request) page {
 		lang = v
 	}
 	return page{Version: version, T: i18n[lang], Lang: lang, Cats: categories, State: "form", Errors: map[string]string{}, Token: a.token(time.Now())}
+}
+
+// notes is the release notes page, built from CHANGELOG.md.
+func (a *App) notes(w http.ResponseWriter, r *http.Request) {
+	p := a.newPage(r)
+	p.State, p.Notes = "notes", relnotes.HTML(releases)
+	a.render(w, p, http.StatusOK)
 }
 
 func (a *App) form(w http.ResponseWriter, r *http.Request) {
