@@ -455,7 +455,7 @@ func (a *App) appendLog(req Request, delivered map[string]string) {
 	defer a.logMu.Unlock()
 	path := filepath.Join(a.cfg.DataDir, "requests.jsonl")
 	a.rotateLog(path)
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600) // #nosec G304 -- fixed name under the operator's AJUDA_DATA_DIR
 	if err != nil {
 		log.Print("log: ", err)
 		return

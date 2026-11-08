@@ -1,6 +1,12 @@
-# Tests and builds the binary, kept as a job artifact.
+# Shared security stage (gitleaks, govulncheck, trivy gate; the rest advisory), then vet, gofmt,
+# go test (channels are faked, no services) and govulncheck.
+# On the default branch it builds the binary and keeps it as the job artifact `make deploy` installs.
 # The version is in the VERSION file; each build is X.Y.Z-BUILD.
-stages: [test, build]
+include:
+  - project: 'open/gcn/ci-templates'
+    file: '/security.yml'
+    ref: main
+stages: [security, test, build]
 
 test:
   stage: test
@@ -9,8 +15,12 @@ test:
     CGO_ENABLED: "0"
   script:
     - go vet ./...
-    - go test ./...
+    - test -z "$(gofmt -l .)"
+    - go test -p 1 ./...
+    - go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+    - "$(go env GOPATH)/bin/govulncheck ./..."
 
+# job name `build` is part of the artifact URL in the Makefile (make deploy)
 build:
   stage: build
   image: golang:1.27-alpine

@@ -118,7 +118,9 @@ Tests: `main_test.go` (helpers `testApp` with `fakeNotifier`, `validForm`, `post
 
 ## Security checks
 
-CI (`.gitlab-ci.yml`) runs `go vet` and `go test`, then builds. It does not run gofmt or scanners, so
-run `gofmt -l .` yourself and, when touching validation, notifiers or headers, also
-`go run golang.org/x/vuln/cmd/govulncheck@latest ./...` and review the change for injection into the
-three channels (mentions, Markdown, e-mail headers): scanners do not see that part.
+CI (`.gitlab-ci.yml`) runs the shared security stage (gitleaks, govulncheck and trivy gate the
+pipeline; gosec, semgrep and yamllint only report), then `go vet`, gofmt, `go test -p 1` and
+govulncheck; on the default branch the `build` job keeps the binary that `make deploy` installs
+(keep that job name: it is in the Makefile's artifact URL). When touching validation, notifiers or
+headers, review the change for injection into the three channels (mentions, Markdown, e-mail
+headers): scanners do not see that part.
