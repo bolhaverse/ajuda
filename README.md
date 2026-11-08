@@ -80,6 +80,8 @@ CI keeps each binary as a job artifact, and `make deploy` installs the latest on
 
     go test ./...
 
+Changing the code, by hand or with a coding agent: read [AGENTS.md](AGENTS.md) first. It has the commands, a map of the files and tests, and the rules a change must keep (delivery, limits, no mentions or markup from user text, strict CSP, both languages).
+
 To release: add the section to `CHANGELOG.md`, tag `vX.Y.Z`, push the tag and build.
 
 MIT, see `LICENSE`.

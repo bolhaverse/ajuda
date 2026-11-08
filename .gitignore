@@ -1,3 +1,4 @@
 bolha-ajuda
 *.jsonl
 env
+.claude/worktrees/
