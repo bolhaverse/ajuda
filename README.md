@@ -14,7 +14,7 @@ You need Go and a Linux server with systemd. There is no prebuilt image yet.
 
    ```sh
    git clone https://gitlab.gutocarvalho.net/open/bolha/ajuda.git
-   cd bolha-ajuda
+   cd ajuda
    make build
    ```
 

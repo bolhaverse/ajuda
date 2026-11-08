@@ -230,6 +230,10 @@ func TestGlobalOverflowStillAccepts(t *testing.T) {
 	if len(n.got) != 2 || n.got[1].Name != "bolha-ajuda" {
 		t.Fatalf("expected 1 normal + 1 high-volume alert, got %d", len(n.got))
 	}
+	// the alert points at the configured data dir, not at a path or host baked into the code
+	if msg := n.got[1].Message; !strings.Contains(msg, a.deferredPath()) || strings.Contains(msg, "/var/lib/") || strings.Contains(msg, "kuma") {
+		t.Fatalf("alert must name the configured deferred file and no fixed host: %q", msg)
+	}
 	post(a, "ajuda.bolha.us", validForm(a))
 	if len(n.got) != 2 {
 		t.Fatal("only one high-volume alert per window")

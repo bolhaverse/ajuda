@@ -383,7 +383,7 @@ func (a *App) overflow(req Request) bool {
 	alert := Request{
 		ID: req.ID, Time: req.Time, Lang: "pt", Category: "down", Name: "bolha-ajuda", Email: "ajuda@bolha.us", IP: "-",
 		Message: "Muitos pedidos de ajuda na última hora (limite global atingido). Os próximos ficam só gravados em " +
-			"/var/lib/bolha-ajuda/deferred.jsonl no host kuma, sem aviso individual, até o volume baixar.",
+			a.deferredPath() + ", sem aviso individual, até o volume baixar.",
 	}
 	a.dispatch(alert)
 	return true

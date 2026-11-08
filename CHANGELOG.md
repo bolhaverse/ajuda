@@ -2,6 +2,10 @@
 
 All notable changes to bolha-ajuda. Versions follow [SemVer](https://semver.org/).
 
+## 0.1.3 — 2026-11-08
+
+- The high-volume alert now names the data folder you configured (`AJUDA_DATA_DIR`) instead of a fixed path and server name.
+
 ## 0.1.2 — 2026-11-06
 
 - Release notes page (`/release-notes`, linked in the footer as "novidades" / "release notes"), built from this file, and the same data as JSON at `/release-notes.json`.
