@@ -41,9 +41,14 @@ version as `X.Y.Z-dev`; `bolha-ajuda -version` prints it.
 | `static/app.css` | all styling (embedded with the template) |
 | `version.go`, `internal/relnotes/` | `VERSION` + `CHANGELOG.md` embedded; `/release-notes` and `/release-notes.json` |
 | `contrib/bolha-ajuda.service` | hardened systemd unit (keep its sandboxing when adding features) |
+| `Makefile` | `make build` (static linux/amd64 binary, shows `-dev`); `make deploy` installs the latest CI artifact over ssh on `HOST` |
 
-Tests: `main_test.go` (`testApp` with `fakeNotifier`, `validForm`, `post`; one test per behaviour,
-names below), `rules_test.go` (`TestTextsInBothLanguages`, `TestStrictCSP`), `changelog_test.go`.
+Tests: `main_test.go` (helpers `testApp` with `fakeNotifier`, `validForm`, `post`; `TestSubmitFansOut`,
+`TestAllChannelsDown`, `TestValidation`, `TestHoneypotAndTiming`, `TestRateLimit`, `TestLanguage`,
+`TestDefang`, `TestFormPrefill`, `TestHeaderAndBodySafety`, `TestLimiterKeysAndEviction`,
+`TestGlobalOverflowStillAccepts`, `TestOverflowCeiling`, `TestLogRotation`,
+`TestDeferredNeverPrunedAndBounded`, `TestAccountNeedsService`, `TestIdeaCategories`),
+`rules_test.go` (`TestTextsInBothLanguages`, `TestStrictCSP`), `changelog_test.go`.
 
 ## Rules that must hold
 
@@ -85,18 +90,28 @@ names below), `rules_test.go` (`TestTextsInBothLanguages`, `TestStrictCSP`), `ch
    `templates/page.html`; there are six categories (problem, down, help, account, idea, newservice)
    and the fields service, message, name, e-mail, Mastodon, WhatsApp.
 1. Category: append to `categories` with a new stable key (keys go into logs and notifications,
-   never rename one), add `cat.<key>` and `cat.<key>.d` in both languages. Field: add it to `Form`
-   and `Request`, read and cap it in `submit` (`oneLine` or `clean`), validate it, render it in the
-   template with `maxlength`.
-2. Send it through all three notifiers; free text through `defang` (and `mdEscape` for Mattermost).
+   never rename one), add `cat.<key>` and `cat.<key>.d` in both languages. If the category makes a
+   field required (like `account` does for service), you need both the check in `submit` and the
+   `:has(input[name=category][value=<key>]:checked)` rules in `static/app.css` that show the hint
+   and swap "optional" for "required" (`.account-hint`, `.req-account`, `.opt-service`): there is no
+   JavaScript. Field: add it to `Form` and `Request`, read and cap it in `submit` (`oneLine` or
+   `clean`), validate it, render it in the template with `maxlength`.
+   gofmt trap: the `i18n` maps are aligned to the longest key (16 characters); a longer key
+   realigns the whole file, so keep keys at 16 characters or fewer.
+2. A new category needs no notifier change (`categoryLabel` picks it up). A new field goes through
+   all three notifiers; free text through `defang` (and `mdEscape` for Mattermost).
 3. A test in `main_test.go` on the `testApp`/`post` helpers, including the refused case (like
    `TestAccountNeedsService`).
 4. `gofmt -l .`, `go vet ./...`, `go test ./...`, then look at the page as above in both languages.
 
 ## Releasing
 
-- `VERSION` holds `X.Y.Z`; CI links the pipeline number as `main.build` (`X.Y.Z-BUILD`). Bump it for
-  user-visible changes.
+- `VERSION` holds `X.Y.Z`; CI links the pipeline number as `main.build` (`X.Y.Z-BUILD`). Which part to bump:
+  fix or small visual change = patch; new feature, option or category = minor; something an install
+  must do (new setting) = minor, with that line **in bold** at the top of the entry; breaking change
+  = major; docs, tests or CI only = no bump.
+- Work not released yet goes under `## Unreleased` at the top of `CHANGELOG.md` (`internal/relnotes`
+  skips that section); rename it to the version when you bump.
 - Every version needs its `CHANGELOG.md` entry (`TestChangelogHasVersion`); it is also the
   `/release-notes` page, so write it for the people who use the form.
 - Code, comments, commits and the README in English. Keep commits small with a message that says why.
