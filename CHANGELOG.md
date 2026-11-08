@@ -2,6 +2,10 @@
 
 All notable changes to bolha-ajuda. Versions follow [SemVer](https://semver.org/).
 
+## 0.1.4 — 2026-11-08
+
+- The look now comes from `open/gcn/ui` (`static/style.css`, a synced copy, and `VISUAL.md`); `static/app.css` keeps only what is the form's own. The header says "ajuda" (or "help"), the send button is a pill, and the footer follows the standard: "ajuda version · source code · part of bolha.io", then status and services.
+
 ## 0.1.3 — 2026-11-08
 
 - The high-volume alert now names the data folder you configured (`AJUDA_DATA_DIR`) instead of a fixed path and server name.
