@@ -6,6 +6,64 @@ A person picks what is going on, describes it and leaves a way to be reached. Th
 
 The categories are: I found a problem, a service is down, I need help, request an account or invite, suggest an improvement and suggest a new service. It's a small server with no database, so run it somewhere independent from the services it helps with: it has to be up when they are down.
 
+## Testing and security
+
+What is done today (2026-11-08):
+
+**Every pipeline.** GitLab CI ([`.gitlab-ci.yml`](.gitlab-ci.yml), plus the shared security stage from `open/gcn/ci-templates`, file `security.yml`). The test job runs on every push; the security stage runs on every merge request and every push to `main`; the binary is built and kept as a job artifact only from `main`.
+
+- Blocking (the pipeline fails):
+  - `go vet`, a `gofmt` check, and the test suite. No services are needed: the channels are replaced by fakes in the tests;
+  - `govulncheck`: known vulnerabilities in Go code paths this app actually reaches (in the test job and in the security stage);
+  - `gitleaks`: secrets committed to the repository;
+  - `trivy`: critical vulnerabilities that have a fix, secrets and misconfigurations in the repository.
+- Informative (reported, not blocking): `semgrep`, `gosec`, `yamllint` and `poutine` (security of the CI pipeline itself).
+
+**The test suite.** 19 tests. Most post the real form handler with fake channels:
+
+- delivery: every channel is tried, one working channel is enough, all channels down answers 502;
+- abuse limits: hidden field, form token timing and age, 5 requests per IP per hour (IPv6 per /64), the global budget that stores without notifying and sends one alert, the hard ceilings on stored requests and on limiter keys;
+- disk: `requests.jsonl` rotation, `deferred.jsonl` never pruned and capped;
+- injection into the channels: mentions defanged, Markdown escaped, e-mail headers and body (only `Reply-To` carries user data, CRLF only), field validation;
+- the strict CSP (no inline script or style), both languages complete, language choice, form prefill from `?from=`, required fields per category, the changelog entry for the current version.
+
+**Reviews.** The hardening listed in the commit history (safe `Reply-To`, quoted-printable body, limiter eviction, mention defanging, bounded disk) came from the project's own review while building it. There has been no outside review and no penetration test.
+
+**Reporting a vulnerability.** Write to contato@gutocarvalho.net. Please don't open a public issue for it.
+
+## Architecture
+
+**Why it exists.** When a bolha service breaks, people need a way to tell the admins that doesn't depend on the broken service. This form is that way: small, with no database, running apart from the services it reports on.
+
+**In plain words.**
+
+1. A person opens the page (Portuguese or English), picks a category, writes what happened and leaves a way to be reached.
+2. The server checks the hidden field, the signed form token and the limits, then validates and cleans each field.
+3. It sends the request to every configured channel at the same time: e-mail (answering it answers the person), a Mattermost webhook and a Mastodon direct message to the admin.
+4. If at least one channel worked, the person sees "sent"; otherwise an error page (502). Either way the request is written to a file.
+5. Past 60 requests per hour overall, requests are only stored, and one high-volume alert goes out.
+
+**Components.**
+
+```
+   browser
+      |
+   reverse proxy (sets X-Real-IP)
+      |
+   bolha-ajuda  (one Go binary, systemd)
+      |  in memory: per-IP, global and alert limiters
+      |  on disk (AJUDA_DATA_DIR):
+      |    requests.jsonl   delivered requests, rotated at 20 MB, 3 old files kept
+      |    deferred.jsonl   requests stored without notifying, never rotated, capped at 50 MB
+      |
+      +--> SMTP server         (e-mail to AJUDA_SMTP_TO, Reply-To = the person)
+      +--> Mattermost          (incoming webhook)
+      +--> Mastodon instance   (direct message from a bot account)
+```
+
+- There is no database and no session. The form token is signed with `AJUDA_SECRET`; the limits live in memory and reset on restart.
+- The page, CSS and release notes are inside the binary. It runs as an unprivileged systemd service with the sandboxing in `contrib/bolha-ajuda.service`.
+
 ## Install
 
 You need Go and a Linux server with systemd. There is no prebuilt image yet.
