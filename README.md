@@ -6,6 +6,14 @@ A person picks what is going on, describes it and leaves a way to be reached. Th
 
 The categories are: I found a problem, a service is down, I need help, request an account or invite, suggest an improvement and suggest a new service. It's a small server with no database, so run it somewhere independent from the services it helps with: it has to be up when they are down.
 
+## Contents
+
+- [Testing and security](#testing-and-security)
+- [Architecture](#architecture)
+- [Install](#install)
+- [How it works](#how-it-works)
+- [Development](#development)
+
 ## Testing and security
 
 What is done today (2026-11-08):
