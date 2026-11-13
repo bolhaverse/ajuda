@@ -1,4 +1,4 @@
-# Shared security stage (gitleaks, govulncheck, trivy gate; the rest advisory), then vet, gofmt,
+# Shared security stage (betterleaks, govulncheck, trivy gate; the rest advisory), then vet, gofmt,
 # go test (channels are faked, no services) and govulncheck.
 # On the default branch it builds the binary and keeps it as the job artifact `make deploy` installs.
 # The version is in the VERSION file; each build is X.Y.Z-BUILD.
