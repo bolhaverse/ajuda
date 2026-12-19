@@ -1,0 +1,15 @@
+{{template "head" .}}
+<section class="hero">
+  <p class="kicker">{{.T.kicker}}</p>
+  <h1>{{.T.prefs}}</h1>
+</section>
+{{if .Notice}}<p class="notice">{{.T.saved}}</p>{{end}}
+<form class="card" method="post" action="/equipe/preferencias">{{.CSRF}}
+  <dl class="facts">
+    <dt>{{.T.email_to}}</dt><dd>{{if .Me.Email}}{{.Me.Email}}{{else}}{{.T.email_none}}{{end}}</dd>
+  </dl>
+  <p class="fine">{{.T.dm_help}}</p>
+  <label class="check"><input type="checkbox" name="dm" value="on"{{if not .Me.DMOff}} checked{{end}}> {{.T.dm_label}}</label>
+  <p><button class="btn2 primary" type="submit">{{.T.save}}</button></p>
+</form>
+{{template "foot" .}}

@@ -1,0 +1,84 @@
+/* ajuda: only what is its own. The look is assets/style.css (open/gcn/ui, never edited here). */
+fieldset{border:0;margin:0 0 18px;padding:0}
+legend,.sub,.field label{font-weight:700;font-size:.95rem}
+legend{margin-bottom:10px;padding:0}
+.sub{margin:26px 0 12px;padding-top:18px;border-top:1px solid var(--border)}
+.cats{display:grid;gap:10px}
+@media (min-width:620px){.cats{grid-template-columns:1fr 1fr}.cats legend,.cats .err{grid-column:1/-1}}
+.choice{position:relative;display:flex;align-items:center;gap:14px;padding:14px 16px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2);cursor:pointer;transition:border-color .12s,background .12s}
+.choice:hover{border-color:var(--border-strong)}
+.choice input{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none}
+.choice .emoji{font-size:1.5rem;line-height:1}
+.choice .txt{display:flex;flex-direction:column}
+.choice small{color:var(--text-dim);font-size:.86rem}
+.choice:has(input:checked){border-color:var(--accent);background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
+.choice:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
+.field{margin:0 0 14px}
+.field label{display:block;margin-bottom:6px}
+.req,.opt{font-family:var(--mono);font-size:.68rem;font-weight:500;letter-spacing:.06em;text-transform:uppercase;margin-left:6px}
+.req{color:var(--accent-strong)}
+.opt{color:var(--text-faint)}
+input,textarea{width:100%;font:inherit;color:var(--text);background:var(--paper);border:1px solid var(--border-strong);border-radius:10px;padding:10px 12px}
+textarea{resize:vertical;min-height:130px}
+input:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:0;border-color:var(--accent)}
+::placeholder{color:var(--text-faint)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+@media (max-width:560px){.grid{grid-template-columns:1fr}.card{padding:16px}}
+.err{margin:6px 0 0;color:var(--danger);font-size:.88rem}
+.alert{margin:0 0 16px;padding:10px 14px;border-radius:10px;background:color-mix(in srgb,var(--danger) 14%,transparent);color:var(--danger);font-weight:600}
+.hp{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
+.send{width:100%;margin-top:8px;padding:14px;font:inherit;font-weight:800;font-size:1.02rem;color:var(--on-accent);background:var(--accent);border:0;border-radius:999px;cursor:pointer}
+.send:hover{filter:brightness(1.05)}
+.send:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+.fine{margin:12px 0 0;color:var(--text-faint);font-size:.84rem;text-align:center}
+.done{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.done .label{font-family:var(--mono);font-size:.74rem;letter-spacing:.12em;text-transform:uppercase;color:var(--text-dim)}
+.done .id{font-family:var(--mono);font-size:1.6rem;font-weight:700;color:var(--accent-strong)}
+.again{display:inline-block;margin-top:18px;font-weight:700}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:16px;box-shadow:var(--shadow);padding:22px}
+.about{display:none;margin:-6px 0 18px}
+.card:has(input[name=category][value=team]:checked) .about{display:block}
+.about .choice{margin-bottom:8px}
+.field small{display:block;margin-top:4px;color:var(--text-faint);font-size:.84rem}
+select{font:inherit;color:var(--text);background:var(--paper);border:1px solid var(--border-strong);border-radius:10px;padding:9px 10px}
+
+/* panel */
+.navbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:18px 0 6px}
+.navbar a,.navbar span{font-family:var(--mono);font-size:.74rem;letter-spacing:.06em;text-transform:uppercase;text-decoration:none;color:var(--text-dim);border:1px solid var(--border);border-radius:999px;padding:6px 12px}
+.navbar a[aria-current]{color:var(--on-accent);background:var(--accent);border-color:var(--accent)}
+.navbar .sep{border:0;padding:0 2px}
+.notice{margin:12px 0;padding:10px 14px;border-radius:10px;background:var(--accent-soft);border:1px solid var(--accent);font-weight:600}
+.queue{list-style:none;margin:12px 0;padding:0;display:grid;gap:8px}
+.queue a{display:grid;grid-template-columns:auto 1fr auto;gap:4px 12px;align-items:baseline;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--surface);text-decoration:none}
+.queue a:hover{border-color:var(--border-strong)}
+.queue .num{font-family:var(--mono);color:var(--text-faint)}
+.queue .subj{font-weight:700;overflow-wrap:anywhere}
+.queue .meta{grid-column:2/-1;color:var(--text-dim);font-size:.86rem}
+.queue .mine{box-shadow:inset 3px 0 0 var(--accent)}
+.st{font-family:var(--mono);font-size:.68rem;letter-spacing:.06em;text-transform:uppercase;border-radius:999px;padding:3px 9px;border:1px solid var(--border);white-space:nowrap}
+.st-active{border-color:var(--accent);color:var(--accent-strong)}
+.st-closed{color:var(--text-faint)}
+.pager{display:flex;gap:12px;align-items:center;margin:10px 0;color:var(--text-dim)}
+.held{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.conv-head h1{font-size:clamp(1.5rem,5vw,2.2rem)}
+.facts{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:0}
+.facts dt{color:var(--text-dim);font-size:.88rem}
+.facts dd{margin:0;overflow-wrap:anywhere}
+.thread{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.thread li{border:1px solid var(--border);border-radius:12px;padding:12px 14px;background:var(--surface)}
+.thread .who{display:flex;gap:8px;flex-wrap:wrap;align-items:baseline;font-size:.86rem;color:var(--text-dim);margin-bottom:6px}
+.thread .who strong{color:var(--text)}
+.thread .body{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font:inherit}
+.thread .k-note{background:var(--accent-soft);border-color:var(--accent)}
+.thread .k-event{padding:6px 14px;background:transparent;border-style:dashed;color:var(--text-faint);font-size:.86rem}
+.thread .k-message{box-shadow:inset 3px 0 0 var(--text-dim)}
+.actions{display:grid;gap:14px}
+.actions form{margin:0}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.btn2{font:inherit;font-weight:700;padding:9px 16px;border-radius:999px;border:1px solid var(--border-strong);background:var(--surface-2);color:var(--text);cursor:pointer}
+.btn2:hover{border-color:var(--accent)}
+.btn2.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.section-title{margin:26px 0 10px;font-size:1.05rem}
+.audit{font-size:.86rem;color:var(--text-dim);padding-left:18px}
+.check{display:flex;gap:10px;align-items:flex-start;font-weight:600}
+.check input{width:auto;margin-top:4px}

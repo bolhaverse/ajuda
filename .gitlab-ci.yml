@@ -1,7 +1,7 @@
-# Shared security stage (betterleaks, govulncheck, trivy gate; the rest advisory), then vet, gofmt,
-# go test (channels are faked, no services) and govulncheck.
-# On the default branch it builds the binary and keeps it as the job artifact `make deploy` installs.
-# The version is in the VERSION file; each build is X.Y.Z-BUILD.
+# Shared security stage (betterleaks, govulncheck and trivy block; the rest is informative), then
+# vet, gofmt, the tests and govulncheck. On the default branch the image is published to
+# registry.gutocarvalho.net/images/ajuda with tags X.Y.Z-BUILD (immutable, pin this one), X.Y.Z and latest.
+# Runs on the open group's runners (untagged jobs). The version is in the VERSION file.
 include:
   - project: 'open/gcn/ci-templates'
     file: '/security.yml'
@@ -10,9 +10,16 @@ stages: [security, test, build]
 
 test:
   stage: test
-  image: golang:1.27-alpine
+  image: golang:1.26-alpine
+  # the tests run against a real PostgreSQL (harness_test.go); the database name ends in _test
+  services:
+    - name: postgres:17-alpine
+      alias: postgres
   variables:
     CGO_ENABLED: "0"
+    POSTGRES_HOST_AUTH_METHOD: trust
+    POSTGRES_DB: ajuda_test
+    AJUDA_TEST_DB: "postgres://postgres@postgres:5432/ajuda_test?sslmode=disable"
   script:
     - go vet ./...
     - test -z "$(gofmt -l .)"
@@ -20,17 +27,26 @@ test:
     - go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
     - "$(go env GOPATH)/bin/govulncheck ./..."
 
-# job name `build` is part of the artifact URL in the Makefile (make deploy)
 build:
   stage: build
-  image: golang:1.27-alpine
+  image: docker:27
+  services:
+    - docker:27-dind
   variables:
-    CGO_ENABLED: "0"
+    DOCKER_TLS_CERTDIR: "/certs"
+    IMAGE: registry.gutocarvalho.net/images/ajuda
+  before_script:
+    - echo "$IMAGES_REGISTRY_PASSWORD" | docker login -u "$IMAGES_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
   script:
-    - go build -trimpath -ldflags="-s -w -X main.build=$CI_PIPELINE_ID" -o bolha-ajuda .
-    - ./bolha-ajuda -version 2>/dev/null || true
-  artifacts:
-    paths: [bolha-ajuda]
-    expire_in: never
+    - V="$(cat VERSION)"
+    - docker build --pull -q --build-arg "BUILD=$CI_PIPELINE_ID" -t "$IMAGE:$V-$CI_PIPELINE_ID" .
+    - docker push -q "$IMAGE:$V-$CI_PIPELINE_ID"
+    - if [ -z "$ONLY_BUILD_TAG" ]; then for t in "$V" latest; do docker tag "$IMAGE:$V-$CI_PIPELINE_ID" "$IMAGE:$t"; docker push -q "$IMAGE:$t"; done; fi
+    - echo "published $IMAGE:$V-$CI_PIPELINE_ID"
   rules:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    # the 1.0 line is tried on kuma beside the old form before it replaces it (branch v1);
+    # those images are tagged X.Y.Z-BUILD only, never X.Y.Z or latest
+    - if: '$CI_COMMIT_BRANCH == "v1"'
+      variables:
+        ONLY_BUILD_TAG: "1"

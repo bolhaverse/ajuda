@@ -1,0 +1,99 @@
+{{template "head" .}}
+{{$T := .T}}{{$c := .Conv}}{{$csrf := .CSRF}}
+{{with .Notice}}<p class="notice">{{t $T (printf "ok_%s" .)}}</p>{{end}}
+<section class="hero conv-head">
+  <p class="kicker">#{{$c.C.Number}} · {{t $T (printf "box_%s" $c.Box)}}</p>
+  <h1>{{$c.C.Subject}}</h1>
+  <p class="lede"><span class="st st-{{$c.C.Status}}">{{t $T (printf "status_%s" $c.C.Status)}}</span>
+    · {{$T.assignee}}: {{if $c.Assignee}}{{$c.Assignee}}{{else}}{{$T.nobody}}{{end}}</p>
+</section>
+
+<div class="card">
+  <h2 class="section-title">{{.T.meta}}</h2>
+  <dl class="facts">
+    {{with $c.C.Customer}}
+    <dt>{{$T.name}}</dt><dd>{{.FirstName}} {{.LastName}}</dd>
+    <dt>{{$T.email}}</dt><dd>{{.Email}}</dd>
+    {{end}}
+    {{with $c.Meta}}
+    <dt>{{$T.m_category}}</dt><dd>{{cat $T .Category}}</dd>
+    {{if .Service}}<dt>{{$T.m_service}}</dt><dd>{{.Service}}</dd>{{end}}
+    {{if .Mastodon}}<dt>{{$T.m_mastodon}}</dt><dd>{{.Mastodon}} <span class="muted">({{$T.unverified}})</span></dd>{{end}}
+    {{if .WhatsApp}}<dt>{{$T.m_whatsapp}}</dt><dd>+{{.WhatsApp}}</dd>{{end}}
+    <dt>{{$T.m_ip}}</dt><dd>{{.IP}}</dd>
+    {{if .Origin}}<dt>{{$T.m_origin}}</dt><dd>{{.Origin}}</dd>{{end}}
+    <dt>{{$T.m_created}}</dt><dd>{{when .CreatedAt}} · {{.FormID}}</dd>
+    {{else}}
+    <dt></dt><dd>{{$T.m_email_only}}</dd>
+    {{end}}
+  </dl>
+</div>
+
+<h2 class="section-title">{{.T.history}}</h2>
+<ul class="thread">
+  {{range $c.Threads}}
+  <li class="k-{{.Kind}}">
+    <div class="who"><strong>{{.Author}}</strong><span>{{t $T (printf "k_%s" .Kind)}}</span><span>{{when .At}}</span></div>
+    <p class="body">{{.Text}}</p>
+  </li>
+  {{end}}
+</ul>
+
+<h2 class="section-title">{{.T.reply}}</h2>
+<div class="actions">
+  <form class="card" method="post" action="/c/{{$c.C.ID}}/reply">{{$csrf}}
+    <div class="field"><textarea name="text" rows="6" maxlength="10000" required placeholder="{{.T.reply_ph}}"></textarea></div>
+    {{with $c.Meta}}{{if .Mastodon}}<label class="check"><input type="checkbox" name="dm" value="1"> {{$T.reply_dm}} <strong>{{.Mastodon}}</strong> <span class="muted">({{$T.unverified}})</span></label>{{end}}{{end}}
+    <div class="row">
+      <label for="rstatus">{{.T.reply_then}}</label>
+      <select id="rstatus" name="status">
+        <option value="pending" selected>{{.T.status_pending}}</option>
+        <option value="closed">{{.T.status_closed}}</option>
+        <option value="active">{{.T.status_active}}</option>
+      </select>
+      <button class="btn2 primary" type="submit">{{.T.reply_send}}</button>
+    </div>
+  </form>
+
+  <form class="card" method="post" action="/c/{{$c.C.ID}}/note">{{$csrf}}
+    <div class="field"><label for="note">{{.T.note}}</label><textarea id="note" name="text" rows="3" maxlength="10000" required placeholder="{{.T.note_ph}}"></textarea></div>
+    <button class="btn2" type="submit">{{.T.note_send}}</button>
+  </form>
+
+  <div class="card row">
+    {{if not $c.Assignee}}
+    <form method="post" action="/c/{{$c.C.ID}}/take">{{$csrf}}<button class="btn2 primary" type="submit">{{.T.take}}</button></form>
+    {{else if $c.Mine}}
+    <form method="post" action="/c/{{$c.C.ID}}/release">{{$csrf}}<button class="btn2" type="submit">{{.T.release}}</button></form>
+    {{else if .CanTakeOver}}
+    <form method="post" action="/c/{{$c.C.ID}}/take">{{$csrf}}<button class="btn2 primary" type="submit">{{.T.takeover}}</button></form>
+    <form method="post" action="/c/{{$c.C.ID}}/release">{{$csrf}}<button class="btn2" type="submit">{{.T.release}}</button></form>
+    {{end}}
+    <form class="row" method="post" action="/c/{{$c.C.ID}}/status">{{$csrf}}
+      <label for="sstatus">{{.T.set_status}}</label>
+      <select id="sstatus" name="status">
+        <option value="active"{{if eq $c.C.Status "active"}} selected{{end}}>{{.T.status_active}}</option>
+        <option value="pending"{{if eq $c.C.Status "pending"}} selected{{end}}>{{.T.status_pending}}</option>
+        <option value="closed"{{if eq $c.C.Status "closed"}} selected{{end}}>{{.T.status_closed}}</option>
+      </select>
+      <button class="btn2" type="submit">OK</button>
+    </form>
+  </div>
+
+  <form class="card row" method="post" action="/c/{{$c.C.ID}}/move">{{$csrf}}
+    <label for="mbox">{{.T.move}}</label>
+    <select id="mbox" name="box">
+      {{range .AllBoxes}}<option value="{{.}}"{{if eq . $c.Box}} selected{{end}}>{{t $T (printf "box_%s" .)}}</option>{{end}}
+    </select>
+    <button class="btn2" type="submit">{{.T.move_send}}</button>
+    <small>{{.T.move_warn}}</small>
+  </form>
+</div>
+
+{{if $c.Audit}}
+<h2 class="section-title">{{.T.audit}}</h2>
+<ul class="audit">
+  {{range $c.Audit}}<li>{{when .At}} · @{{.Acct}} · {{.Action}}{{if .Detail}} ({{.Detail}}){{end}}</li>{{end}}
+</ul>
+{{end}}
+{{template "foot" .}}

@@ -1,6 +1,18 @@
 # Changelog
 
-All notable changes to bolha-ajuda. Versions follow [SemVer](https://semver.org/).
+All notable changes to ajuda. Versions follow [SemVer](https://semver.org/).
+
+## 1.0.0 — 2026-12-19
+
+**A new ajuda: requests become conversations the moderation team answers in a panel.** An install now needs PostgreSQL, a FreeScout with the API module, and a Mastodon app for the team's sign-in (see the README).
+
+- The form has new topics: sign-up or invite, my account, report, problem or service down, suggestion, complaint about the team, something else. A complaint about the team goes to the council; about the council, only to the founder.
+- Every request becomes a conversation. The answer goes to your e-mail, and by DM too if you give your Mastodon. Reply to the e-mail to keep talking.
+- The team signs in with their bolha.us account and sees the queue by box, takes a request, writes internal notes, answers, changes the state and moves it to another box. Only the council and the founder take a request someone else holds.
+- The team gets each new request and each reply by e-mail (always) and by DM (each person can turn DMs off).
+- A request waiting on the person who asked for 14 days closes by itself. Closed requests, and everything kept about them, are deleted after a year.
+- If the help desk's engine is down, the form still takes requests and delivers them when it is back.
+- Who sees what is checked on every page, action and notice; a member removed or demoted on bolha.us loses access within 30 minutes. The council can release or discard requests held during a flood.
 
 ## 0.1.4 — 2026-11-08
 

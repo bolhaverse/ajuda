@@ -1,0 +1,70 @@
+{{template "head" .}}
+<section class="hero">
+  <p class="kicker">{{.T.kicker}}</p>
+  <h1>{{.T.hero_a}} <em>{{.T.hero_b}}</em>?</h1>
+  <p class="lede">{{.T.lede}}</p>
+</section>
+<form method="post" action="/" class="card" novalidate>
+  {{with .Errors.form}}<p class="alert" role="alert">{{.}}</p>{{else}}{{if .Errors}}<p class="alert" role="alert">{{.T.err_form}}</p>{{end}}{{end}}
+  <input type="hidden" name="t" value="{{.Token}}">
+  <input type="hidden" name="from" value="{{.F.From}}">
+  <div class="hp" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off"></label></div>
+
+  <fieldset class="cats">
+    <legend>{{.T.what}}</legend>
+    {{$sel := .F.Category}}{{$T := .T}}
+    {{range .Cats}}
+    <label class="choice">
+      <input type="radio" name="category" value="{{.Key}}" required{{if eq $sel .Key}} checked{{end}}>
+      <span class="emoji" aria-hidden="true">{{.Emoji}}</span>
+      <span class="txt"><strong>{{t $T (printf "cat_%s" .Key)}}</strong><small>{{t $T (printf "cat_%s_d" .Key)}}</small></span>
+    </label>
+    {{end}}
+    {{with .Errors.category}}<p class="err">{{.}}</p>{{end}}
+  </fieldset>
+
+  <fieldset class="about">
+    <legend>{{.T.about_q}}</legend>
+    <label class="choice"><input type="radio" name="about" value="team"{{if eq .F.About "team"}} checked{{end}}><span class="txt"><strong>{{.T.about_team}}</strong></span></label>
+    <label class="choice"><input type="radio" name="about" value="council"{{if eq .F.About "council"}} checked{{end}}><span class="txt"><strong>{{.T.about_council}}</strong></span></label>
+    {{with .Errors.about}}<p class="err">{{.}}</p>{{end}}
+  </fieldset>
+
+  <div class="field">
+    <label for="service">{{.T.service}} <span class="opt">{{.T.optional}}</span></label>
+    <input id="service" name="service" value="{{.F.Service}}" placeholder="{{.T.service_ph}}" maxlength="100" autocomplete="off">
+  </div>
+  <div class="field">
+    <label for="message">{{.T.message}} <span class="req">{{.T.required}}</span></label>
+    <textarea id="message" name="message" rows="6" maxlength="4000" required placeholder="{{.T.message_ph}}">{{.F.Message}}</textarea>
+    {{with .Errors.message}}<p class="err">{{.}}</p>{{end}}
+  </div>
+
+  <h2 class="sub">{{.T.you}}</h2>
+  <div class="grid">
+    <div class="field">
+      <label for="name">{{.T.name}} <span class="req">{{.T.required}}</span></label>
+      <input id="name" name="name" value="{{.F.Name}}" maxlength="100" required autocomplete="name">
+      {{with .Errors.name}}<p class="err">{{.}}</p>{{end}}
+    </div>
+    <div class="field">
+      <label for="email">{{.T.email}} <span class="req">{{.T.required}}</span></label>
+      <input id="email" name="email" type="email" value="{{.F.Email}}" maxlength="200" required autocomplete="email" inputmode="email">
+      {{with .Errors.email}}<p class="err">{{.}}</p>{{end}}
+    </div>
+    <div class="field">
+      <label for="mastodon">{{.T.mastodon}} <span class="opt">{{.T.optional}}</span></label>
+      <input id="mastodon" name="mastodon" value="{{.F.Mastodon}}" maxlength="120" placeholder="{{.T.mastodon_ph}}" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <small>{{.T.mastodon_d}}</small>
+      {{with .Errors.mastodon}}<p class="err">{{.}}</p>{{end}}
+    </div>
+    <div class="field">
+      <label for="whatsapp">{{.T.whatsapp}} <span class="opt">{{.T.optional}}</span></label>
+      <input id="whatsapp" name="whatsapp" type="tel" value="{{.F.WhatsApp}}" maxlength="40" placeholder="{{.T.whatsapp_ph}}" autocomplete="tel" inputmode="tel">
+      {{with .Errors.whatsapp}}<p class="err">{{.}}</p>{{end}}
+    </div>
+  </div>
+  <button type="submit" class="send">{{.T.send}}</button>
+  <p class="fine">{{.T.privacy}}</p>
+</form>
+{{template "foot" .}}

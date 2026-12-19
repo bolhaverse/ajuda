@@ -1,0 +1,39 @@
+{{template "head" .}}
+{{$T := .T}}{{$box := .Box}}{{$f := .Filter}}
+{{with .Notice}}<p class="notice">{{t $T (printf "ok_%s" .)}}</p>{{end}}
+{{if gt .Held 0}}
+<form class="card held" method="post" action="/equipe/retidos">{{.CSRF}}
+  <span><strong>{{.Held}}</strong> {{.T.held_n}}</span>
+  <button class="btn2 primary" type="submit" name="do" value="release">{{.T.held_release}}</button>
+  <button class="btn2" type="submit" name="do" value="discard">{{.T.held_discard}}</button>
+</form>
+{{end}}
+<nav class="navbar" aria-label="boxes">
+  {{range .Boxes}}<a href="/equipe?box={{.}}"{{if eq . $box}} aria-current="page"{{end}}>{{t $T (printf "box_%s" .)}}</a>{{end}}
+</nav>
+<nav class="navbar" aria-label="filter">
+  <a href="/equipe?box={{$box}}"{{if eq $f ""}} aria-current="page"{{end}}>{{.T.f_open}}</a>
+  <a href="/equipe?box={{$box}}&amp;f=mine"{{if eq $f "mine"}} aria-current="page"{{end}}>{{.T.f_mine}}</a>
+  <a href="/equipe?box={{$box}}&amp;f=free"{{if eq $f "free"}} aria-current="page"{{end}}>{{.T.f_free}}</a>
+  <a href="/equipe?box={{$box}}&amp;f=closed"{{if eq $f "closed"}} aria-current="page"{{end}}>{{.T.f_closed}}</a>
+</nav>
+{{if .Queue}}
+<ul class="queue">
+  {{range .Queue}}
+  <li><a href="/c/{{.ID}}"{{if .Mine}} class="mine"{{end}}>
+    <span class="num">#{{.Number}}</span>
+    <span class="subj">{{.Subject}}</span>
+    <span class="st st-{{.Status}}">{{t $T (printf "status_%s" .Status)}}</span>
+    <span class="meta">{{.Customer}}{{if .Waiting}} {{$T.waiting}}{{end}} · {{when .Updated}} · {{$T.assignee}}: {{if .Assignee}}{{.Assignee}}{{else}}{{$T.nobody}}{{end}}</span>
+  </a></li>
+  {{end}}
+</ul>
+{{if gt .Pages 1}}<p class="pager">
+  {{if .Prev}}<a href="/equipe?box={{$box}}&amp;f={{$f}}&amp;page={{.Prev}}">{{.T.prev}}</a>{{end}}
+  <span>{{.T.page_of}} {{.Page}}/{{.Pages}}</span>
+  {{if .Next}}<a href="/equipe?box={{$box}}&amp;f={{$f}}&amp;page={{.Next}}">{{.T.next}}</a>{{end}}
+</p>{{end}}
+{{else}}
+<p class="card">{{.T.empty}}</p>
+{{end}}
+{{template "foot" .}}

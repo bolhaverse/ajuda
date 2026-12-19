@@ -1,0 +1,254 @@
+package main
+
+// ajuda's own data, in PostgreSQL (pg-kuma, database ajuda). FreeScout keeps the conversations;
+// this keeps only what FreeScout has no place for (decision 0002):
+//   - requests: what the form collected that only the team sees (IP, Mastodon, WhatsApp, origin),
+//     by FreeScout conversation id;
+//   - staff: each team member, their FreeScout user and whether they want DMs;
+//   - audit: who did what in the panel.
+// Everything here follows the 1-year retention (jobs.go).
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+
+	"gitlab.gutocarvalho.net/open/gcn/goweb/pgkit"
+)
+
+var migrations = []pgkit.Migration{{Name: "ajuda-1", SQL: `
+CREATE TABLE requests (
+  conv_id    integer PRIMARY KEY,
+  form_id    text NOT NULL UNIQUE,
+  box        text NOT NULL,
+  category   text NOT NULL,
+  service    text NOT NULL DEFAULT '',
+  lang       text NOT NULL DEFAULT 'pt',
+  ip         text NOT NULL DEFAULT '',
+  mastodon   text NOT NULL DEFAULT '',
+  whatsapp   text NOT NULL DEFAULT '',
+  origin     text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL
+);
+CREATE TABLE staff (
+  acct        text PRIMARY KEY,
+  name        text NOT NULL DEFAULT '',
+  role        text NOT NULL DEFAULT '',
+  email       text NOT NULL DEFAULT '',
+  fs_user_id  integer,
+  dm_off      boolean NOT NULL DEFAULT false,
+  active      boolean NOT NULL DEFAULT true,
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE audit (
+  id        bigserial PRIMARY KEY,
+  at        timestamptz NOT NULL DEFAULT now(),
+  acct      text NOT NULL,
+  conv_id   integer NOT NULL,
+  action    text NOT NULL,
+  detail    text NOT NULL DEFAULT ''
+);
+CREATE INDEX audit_conv ON audit (conv_id, at);
+CREATE INDEX audit_at ON audit (at);
+`}}
+
+type store struct{ db *sql.DB }
+
+func openStore(dsn string) (*store, error) {
+	db, err := pgkit.Open(dsn, pgkit.Options{}, migrations...)
+	if err != nil {
+		return nil, err
+	}
+	return &store{db: db}, nil
+}
+
+// requestMeta is the private part of a request made through the form.
+type requestMeta struct {
+	ConvID    int
+	FormID    string
+	Box       box
+	Category  string
+	Service   string
+	Lang      string
+	IP        string
+	Mastodon  string
+	WhatsApp  string
+	Origin    string
+	CreatedAt time.Time
+}
+
+// saveRequest is idempotent on form_id: a spool retry after a crash between "created in
+// FreeScout" and "saved here" doesn't duplicate.
+func (s *store) saveRequest(ctx context.Context, m requestMeta) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO requests
+	  (conv_id, form_id, box, category, service, lang, ip, mastodon, whatsapp, origin, created_at)
+	  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+	  ON CONFLICT (form_id) DO NOTHING`,
+		m.ConvID, m.FormID, string(m.Box), m.Category, m.Service, m.Lang, m.IP, m.Mastodon, m.WhatsApp, m.Origin, m.CreatedAt)
+	return err
+}
+
+// convForForm says whether a form request already became a conversation (spool retries).
+func (s *store) convForForm(ctx context.Context, formID string) (int, bool, error) {
+	var id int
+	err := s.db.QueryRowContext(ctx, `SELECT conv_id FROM requests WHERE form_id=$1`, formID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	return id, err == nil, err
+}
+
+func (s *store) request(ctx context.Context, conv int) (*requestMeta, error) {
+	var m requestMeta
+	var b string
+	err := s.db.QueryRowContext(ctx, `SELECT conv_id, form_id, box, category, service, lang, ip,
+	  mastodon, whatsapp, origin, created_at FROM requests WHERE conv_id=$1`, conv).
+		Scan(&m.ConvID, &m.FormID, &b, &m.Category, &m.Service, &m.Lang, &m.IP, &m.Mastodon, &m.WhatsApp, &m.Origin, &m.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil // a conversation that came by e-mail has no form data
+	}
+	m.Box = box(b)
+	return &m, err
+}
+
+type staffRow struct {
+	Acct     string
+	Name     string
+	Role     string
+	Email    string
+	FSUserID int
+	DMOff    bool
+	Active   bool
+}
+
+func (s *store) staff(ctx context.Context, acct string) (*staffRow, error) {
+	var r staffRow
+	var fs sql.NullInt64
+	err := s.db.QueryRowContext(ctx, `SELECT acct, name, role, email, fs_user_id, dm_off, active FROM staff WHERE acct=$1`, acct).
+		Scan(&r.Acct, &r.Name, &r.Role, &r.Email, &fs, &r.DMOff, &r.Active)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	r.FSUserID = int(fs.Int64)
+	return &r, err
+}
+
+func (s *store) allStaff(ctx context.Context) ([]staffRow, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT acct, name, role, email, fs_user_id, dm_off, active FROM staff ORDER BY acct`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []staffRow
+	for rows.Next() {
+		var r staffRow
+		var fs sql.NullInt64
+		if err := rows.Scan(&r.Acct, &r.Name, &r.Role, &r.Email, &fs, &r.DMOff, &r.Active); err != nil {
+			return nil, err
+		}
+		r.FSUserID = int(fs.Int64)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// syncStaff records the team as the instance lists it: everyone listed is active with their
+// current role and e-mail; whoever is no longer listed becomes inactive (kept, with their
+// FreeScout user, so the history keeps their name). DM preferences survive.
+func (s *store) syncStaff(ctx context.Context, team []member) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck // after Commit it is a no-op
+	if _, err := tx.ExecContext(ctx, `UPDATE staff SET active=false`); err != nil {
+		return err
+	}
+	for _, m := range team {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO staff (acct, name, role, email, active, updated_at)
+		  VALUES ($1,$2,$3,$4,true,now())
+		  ON CONFLICT (acct) DO UPDATE SET name=EXCLUDED.name, role=EXCLUDED.role, email=EXCLUDED.email,
+		  active=true, updated_at=now()`, m.Acct, m.Name, m.Role, m.Email); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// syncOne adds one member who signed in without being in the directory yet; an existing row
+// keeps what the directory wrote.
+func (s *store) syncOne(ctx context.Context, m member) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO staff (acct, name, role, email) VALUES ($1,$2,$3,$4)
+	  ON CONFLICT (acct) DO NOTHING`, m.Acct, m.Name, m.Role, m.Email)
+	return err
+}
+
+func (s *store) setFSUser(ctx context.Context, acct string, id int) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE staff SET fs_user_id=$2 WHERE acct=$1`, acct, id)
+	return err
+}
+
+// acctForFSUser maps a FreeScout user back to the team member (for assignee names and webhooks).
+func (s *store) acctForFSUser(ctx context.Context, id int) (string, error) {
+	var acct string
+	err := s.db.QueryRowContext(ctx, `SELECT acct FROM staff WHERE fs_user_id=$1`, id).Scan(&acct)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return acct, err
+}
+
+func (s *store) setDMOff(ctx context.Context, acct string, off bool) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE staff SET dm_off=$2 WHERE acct=$1`, acct, off)
+	return err
+}
+
+func (s *store) audit(ctx context.Context, acct string, conv int, action, detail string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO audit (acct, conv_id, action, detail) VALUES ($1,$2,$3,$4)`, acct, conv, action, detail)
+	return err
+}
+
+type auditRow struct {
+	At     time.Time
+	Acct   string
+	Action string
+	Detail string
+}
+
+func (s *store) auditFor(ctx context.Context, conv int) ([]auditRow, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT at, acct, action, detail FROM audit WHERE conv_id=$1 ORDER BY at`, conv)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []auditRow
+	for rows.Next() {
+		var r auditRow
+		if err := rows.Scan(&r.At, &r.Acct, &r.Action, &r.Detail); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// forgetConversation removes what ajuda kept about a conversation (retention).
+func (s *store) forgetConversation(ctx context.Context, conv int) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM requests WHERE conv_id=$1`, conv); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `DELETE FROM audit WHERE conv_id=$1`, conv)
+	return err
+}
+
+// pruneAudit drops audit lines older than the retention, whatever their conversation.
+func (s *store) pruneAudit(ctx context.Context, before time.Time) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM audit WHERE at < $1`, before)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+func (s *store) ping(ctx context.Context) error { return s.db.PingContext(ctx) }

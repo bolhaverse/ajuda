@@ -1,0 +1,8 @@
+{{template "head" .}}
+<section class="hero">
+  <p class="kicker">{{.T.kicker}}</p>
+  <h1>{{.T.error_title}}</h1>
+  <p class="lede">{{if .ErrKey}}{{t .T (printf "autherr_%s" .ErrKey)}}{{else if eq .Status 404}}{{.T.error_404}}{{else if eq .Status 403}}{{.T.error_403}}{{else if eq .Status 502}}{{.T.error_502}}{{else if ge .Status 500}}{{.T.error_500}}{{else}}{{.T.error_other}}{{end}}</p>
+  <p><a class="btn" href="{{if .User}}/equipe{{else}}/{{end}}">{{if .User}}{{.T.queue}}{{else}}{{.T.home}}{{end}}</a></p>
+</section>
+{{template "foot" .}}
