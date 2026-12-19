@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	"gitlab.gutocarvalho.net/open/bolha/ajuda/internal/relnotes"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/lookup"
 )
 
 type server struct {
@@ -32,6 +33,7 @@ type server struct {
 	mail   *mailer
 	dm     *dmer
 	mm     *mattermost
+	lookup *lookup.Client
 
 	perIP       *limiter // accepted form requests per IP per hour
 	global      *limiter // accepted form requests per hour, everyone
@@ -59,6 +61,7 @@ func newServer(cfg config, tmpl *template.Template, st *store) (*server, error) 
 		staffMiss:   newLimiter(1, time.Minute),
 		kick:        make(chan struct{}, 1),
 		events:      make(chan hookEvent, 500),
+		lookup:      lookup.New(cfg.lookups, client, "ajuda/"+version+" (+https://gitlab.gutocarvalho.net/open/bolha/ajuda)"),
 	}
 	if cfg.dmToken != "" {
 		s.dm = &dmer{instance: cfg.instance, token: cfg.dmToken, client: client}

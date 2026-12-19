@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/lookup"
 )
 
 // queueItem is one line of the queue.
@@ -210,6 +211,11 @@ type convView struct {
 	Assignee string
 	Mine     bool
 	Taken    bool // held by someone else
+	// Context about the requester, while the conversation is open (lookup.go).
+	Origin   *lookup.Origin
+	Breaches []lookup.Breach
+	Rep      []lookup.Rep
+	Domain   *lookup.Domain
 }
 
 type threadView struct {
@@ -266,6 +272,16 @@ func (s *server) handleConv(w http.ResponseWriter, r *http.Request) {
 	}
 	if v.Meta, err = s.store.request(ctx, c.ID); err != nil {
 		log.Printf("panel: request %d: %v", c.ID, err)
+	}
+	if c.Status != "closed" && c.Status != "spam" {
+		var ip, email string
+		if v.Meta != nil {
+			ip = v.Meta.IP
+		}
+		if c.Customer != nil {
+			email = c.Customer.Email
+		}
+		v.Origin, v.Breaches, v.Rep, v.Domain = s.enrich(ctx, ip, email)
 	}
 	if v.Audit, err = s.store.auditFor(ctx, c.ID); err != nil {
 		log.Printf("panel: audit %d: %v", c.ID, err)

@@ -6,14 +6,19 @@ import (
 	"crypto/sha1" // #nosec G505 -- the signature FreeScout uses
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"gitlab.gutocarvalho.net/open/gcn/goweb/lookup"
 )
 
 func itoa(n int) string { return strconv.Itoa(n) }
@@ -670,5 +675,49 @@ func TestWithoutQuote(t *testing.T) {
 		if got := withoutQuote(in); got != want {
 			t.Errorf("withoutQuote(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// The conversation page shows what is known about the requester from outside, while it is
+// open, and nothing of it once it is closed.
+func TestConversationLookups(t *testing.T) {
+	h := newHarness(t)
+	var asks atomic.Int64
+	ipt := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asks.Add(1)
+		switch r.URL.Path {
+		case "/api/v1/203.0.113.9":
+			fmt.Fprint(w, `{"ip":"203.0.113.9","city":"Campo Grande","region":"MS","country":"BR","asn":{"asn":"AS28573","name":"<b>Claro</b>"}}`)
+		case "/api/v1/domain/exemplo.test":
+			fmt.Fprint(w, `{"domain":"exemplo.test","registrable":"exemplo.test","state":"registered","created":"2026-12-10","age_days":9,"registrar":"Registrar X"}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer ipt.Close()
+	cfg := lookup.Config{IPInfo: ipt.URL, Domains: []string{lookup.IPTools}}
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	h.s.lookup = lookup.New(cfg, ipt.Client(), "ajuda/test")
+	c := h.client("guto", "Fundador")
+	id := h.fs.add(mbGeneral, "não consigo entrar")
+	if err := h.s.store.saveRequest(context.Background(), requestMeta{ConvID: id, FormID: "f-9", Box: boxGeneral,
+		Category: "account", IP: "203.0.113.9", CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	_, body := h.do(c, "GET", "/c/"+itoa(id), nil)
+	for _, want := range []string{"Quem pediu", `class="card lk lk-origin"`, "Campo Grande, MS, BR", "&lt;b&gt;Claro&lt;/b&gt;",
+		`class="card lk lk-domain"`, "2026-12-10 · 9 dias de registro", "Registrar X", "✓ 127.0.0.1"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	h.fs.mu.Lock()
+	h.fs.convs[id].Status = statusClosed
+	h.fs.mu.Unlock()
+	n := asks.Load()
+	if _, body = h.do(c, "GET", "/c/"+itoa(id), nil); strings.Contains(body, "lk-origin") || asks.Load() != n {
+		t.Error("a closed conversation asks nothing outside")
 	}
 }

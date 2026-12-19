@@ -72,6 +72,8 @@ needs:
   list the team and their e-mails, and a token with `write:statuses` for the @ajuda account;
 - an SMTP account that is not the `ajuda@` mailbox, for team notices.
 
+Optional: what is known about the requester from outside, on the conversation page while it is open (`AJUDA_IP_INFO`, `AJUDA_BREACHES`, `AJUDA_REPUTATION`, `AJUDA_DOMAINS` and the providers' keys): where the form's IP is, the e-mail in public breaches, the IP and e-mail in spam and abuse databases, and the e-mail's domain. It is goweb's `lookup` package, the same as aprova's; answers stay a day in memory and are never stored. The e-mail goes to the breach providers, its hash and the IP to the reputation ones and the domain to iptools and the domain's own site: say so in the privacy policy.
+
 The image is `registry.gutocarvalho.net/images/ajuda:X.Y.Z-BUILD` (distroless, nonroot,
 read-only); `/data` holds the spool. The bolhaverse's install on kuma is
 `infra-config/ajuda/setup.sh`.

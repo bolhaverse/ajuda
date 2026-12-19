@@ -26,6 +26,7 @@ import (
 	_ "time/tzdata" // distroless has no zoneinfo
 
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/lookup"
 )
 
 //go:embed templates/*.html
@@ -61,6 +62,7 @@ type config struct {
 	mattermost    string
 	autocloseDays int
 	retentionDays int
+	lookups       lookup.Config // context about the requester on the conversation page
 	auth          auth.Config
 }
 
@@ -180,6 +182,15 @@ func loadConfig() (config, error) {
 		if strings.Contains(strings.ToLower(c.smtp.from), "ajuda@") {
 			return c, errors.New("AJUDA_SMTP_FROM must not be the ajuda@ mailbox: replies to team notices would become conversations")
 		}
+	}
+	// Lookups about the requester, all off unless set: AJUDA_IP_INFO (an iptools URL),
+	// AJUDA_BREACHES (hibp, xon), AJUDA_REPUTATION (sfs, abuseipdb, cleantalk) and
+	// AJUDA_DOMAINS (iptools); paid providers take their key from the environment.
+	c.lookups = lookup.Config{IPInfo: os.Getenv("AJUDA_IP_INFO"), Breaches: list(os.Getenv("AJUDA_BREACHES")),
+		Reputation: list(os.Getenv("AJUDA_REPUTATION")), Domains: list(os.Getenv("AJUDA_DOMAINS")),
+		HIBPKey: os.Getenv("AJUDA_HIBP_KEY"), AbuseIPDBKey: os.Getenv("AJUDA_ABUSEIPDB_KEY"), CleanTalkKey: os.Getenv("AJUDA_CLEANTALK_KEY")}
+	if err := c.lookups.Validate(); err != nil {
+		return c, fmt.Errorf("AJUDA_IP_INFO/BREACHES/REPUTATION/DOMAINS: %w", err)
 	}
 	c.auth, err = auth.FromEnv("AJUDA", os.Getenv, c.dataDir)
 	if err != nil {

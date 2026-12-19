@@ -1,0 +1,50 @@
+{{define "lookups"}}{{$T := .T}}{{$c := .Conv}}{{if or $c.Origin $c.Breaches $c.Rep $c.Domain}}
+<h2 class="section-title">{{$T.lookups}}</h2>
+<div class="lookups">
+{{with $c.Origin}}<section class="card lk lk-origin">
+  <h3>{{$T.origin}}</h3>
+  <dl class="facts">
+    <dt>{{$T.origin_ip}}</dt><dd class="mono">{{.IP}}</dd>
+    {{if .Place}}<dt>{{$T.origin_place}}</dt><dd>{{.Place}}</dd>{{end}}
+    {{if .ASN}}<dt>{{$T.origin_network}}</dt><dd>{{.ASN}}{{if .Network}} · {{.Network}}{{end}}{{if .Route}} <span class="muted mono">{{.Route}}</span>{{end}}</dd>{{end}}
+    {{if .Hostname}}<dt>{{$T.origin_hostname}}</dt><dd class="mono">{{.Hostname}}</dd>{{end}}
+    {{if .Timezone}}<dt>{{$T.origin_timezone}}</dt><dd>{{.Timezone}}</dd>{{end}}
+  </dl>
+  {{if .InfoHost}}<p class="sources">{{$T.sources}} {{if .InfoDown}}<span class="src src-down" title="{{$T.src_down}}">⚠ {{.InfoHost}}</span>{{else}}<span class="src src-ok" title="{{$T.src_ok}}">✓ {{.InfoHost}}</span>{{end}}{{if .InfoURL}} <a href="{{.InfoURL}}" rel="noopener noreferrer" target="_blank">{{$T.origin_info_open}} ↗</a>{{end}}</p>{{end}}
+  <p class="muted small">{{$T.origin_help}}</p>
+</section>{{end}}
+{{if $c.Breaches}}<section class="card lk lk-breaches">
+  <h3>{{$T.breaches}}</h3>
+  <ul class="lk-list">
+  {{range $c.Breaches}}<li><span class="lk-src">{{t $T (printf "provider_%s" .Provider)}}</span> {{if .Off}}<span class="muted">{{$T.src_off_key}}</span>{{else if .Down}}<span class="muted">{{$T.src_down}}</span>{{else if eq .Count 0}}<span class="muted">{{$T.breaches_none}}</span>{{else}}<strong>{{.Count}} {{$T.breaches_count}}</strong>{{if .Oldest}}, {{$T.breaches_since}} {{.Oldest}}{{if ne .Oldest .Newest}} {{$T.breaches_to}} {{.Newest}}{{end}}{{end}}
+    <small class="lk-names">{{range $i, $n := .Names}}{{if $i}}, {{end}}{{$n}}{{end}}{{if gt .More 0}} +{{.More}} {{$T.breaches_more}}{{end}}</small>{{end}}</li>
+  {{end}}</ul>
+  <p class="muted small">{{$T.breaches_help}}</p>
+</section>{{end}}
+{{if $c.Rep}}<section class="card lk lk-rep">
+  <h3>{{$T.reputation}}</h3>
+  <ul class="lk-list">
+  {{range $c.Rep}}{{$v := .}}{{$p := t $T (printf "provider_%s" .Provider)}}{{if .Off}}<li><span class="lk-src">{{$p}}</span> <span class="muted">{{$T.src_off_key}}</span></li>
+  {{else if .Down}}<li><span class="lk-src">{{$p}}</span> <span class="muted">{{$T.src_down}}</span></li>
+  {{else}}{{range $h := .Rows}}<li{{if $h.Listed}} class="lk-bad"{{end}}><span class="lk-src">{{$p}} · {{t $T (printf "rep_%s" $h.Kind)}}</span> {{if $h.Listed}}<strong>{{$h.Reports}} {{if eq $h.Reports 1}}{{$T.rep_report}}{{else}}{{$T.rep_reports}}{{end}}</strong>{{if $h.Reporters}} {{$T.rep_by}} {{$h.Reporters}} {{$T.rep_people}}{{end}}{{if $h.Score}}, {{$T.rep_score}} {{$h.Score}}%{{end}}{{if $h.Last}}, {{$T.rep_last}} {{$h.Last}}{{end}}{{else}}<span class="muted">{{$T.rep_none}}</span>{{end}}{{if $h.Disposable}} · <strong>{{$T.rep_disposable}}</strong>{{end}}{{if and (eq $h.Kind "ip") (or $v.Usage $v.Tor $v.Network)}}
+    <small class="lk-names">{{if $v.Usage}}{{$T.rep_usage}}: {{$v.Usage}}{{end}}{{if $v.Network}}{{if $v.Usage}} · {{end}}<strong>{{t $T (printf "rep_net_%s" $v.Network)}}</strong>{{end}}{{if $v.Tor}}{{if or $v.Usage $v.Network}} · {{end}}<strong>{{$T.rep_tor}}</strong>{{end}}</small>{{end}}</li>
+  {{end}}{{end}}{{end}}</ul>
+  <p class="muted small">{{$T.reputation_help}}</p>
+</section>{{end}}
+{{with $c.Domain}}<section class="card lk lk-domain">
+  <h3>{{$T.domain}} <span class="muted mono">{{.Domain}}</span></h3>
+  {{if .Common}}<p class="muted">{{$T.domain_common}}</p>{{else}}
+  <dl class="facts">
+    <dt>{{$T.domain_registration}}</dt><dd>{{if .Down}}<span class="muted">{{$T.src_down}}</span>{{else if .Unregistered}}<strong class="lk-alert">{{$T.domain_unregistered}}</strong>{{else if .Unknown}}<span class="muted">{{$T.domain_unknown}}</span>{{else if .Created}}{{.Created}}{{if .AgeDays}} · {{.AgeDays}} {{$T.domain_age_days}}{{end}}{{else}}<span class="muted">—</span>{{end}}{{if and .Registrable (ne .Registrable .Domain)}} <span class="muted">({{$T.domain_registrable}} <span class="mono">{{.Registrable}}</span>)</span>{{end}}{{if .Stale}} <span class="muted">· {{$T.domain_stale}}</span>{{end}}</dd>
+    {{if .Registrar}}<dt>{{$T.domain_registrar}}</dt><dd>{{.Registrar}}{{if .RegistrarCountry}}, {{.RegistrarCountry}}{{end}}</dd>{{end}}
+    {{if .RegistrantCountry}}<dt>{{$T.domain_registrant_country}}</dt><dd>{{.RegistrantCountry}}</dd>{{end}}
+    {{if .Status}}<dt>{{$T.domain_status}}</dt><dd class="small">{{range $i, $s := .Status}}{{if $i}}, {{end}}{{$s}}{{end}}</dd>{{end}}
+    {{if or .AbuseEmail .AbusePhone}}<dt>{{$T.domain_abuse}}</dt><dd>{{if .AbuseEmail}}<span class="mono">{{.AbuseEmail}}</span>{{end}}{{if .AbusePhone}}{{if .AbuseEmail}} · {{end}}<span class="mono">{{.AbusePhone}}</span>{{end}}{{if .AbuseName}} ({{.AbuseName}}){{end}}</dd>{{end}}
+    {{if not (or .Down .Unregistered)}}<dt>{{$T.domain_hosting}}</dt><dd>{{if .IP}}<span class="mono">{{.IP}}</span>{{if .Country}}, {{.Country}}{{end}}{{if .Network}} · {{.Network}}{{end}}{{if .InfoURL}} · <a href="{{.InfoURL}}" rel="noopener noreferrer" target="_blank">{{$T.origin_info_open}} ↗</a>{{end}}{{else}}<span class="muted">—</span>{{end}}</dd>
+    <dt>{{$T.domain_site}}</dt><dd>{{if eq .Site "parked"}}<strong class="lk-alert">{{$T.domain_site_parked}}</strong>{{else if eq .Site "redirect"}}{{$T.domain_site_redirect}} <span class="mono">{{.SiteStatus}}</span>{{else if eq .Site "active"}}{{$T.domain_site_active}}{{if .Title}}: <strong>“{{.Title}}”</strong>{{end}}{{else if eq .Site "none"}}{{$T.domain_site_none}}{{else}}<span class="muted">{{$T.src_down}}</span>{{end}}</dd>{{end}}
+  </dl>
+  {{if .InfoHost}}<p class="sources">{{$T.sources}} {{if .Down}}<span class="src src-down" title="{{$T.src_down}}">⚠ {{.InfoHost}}</span>{{else}}<span class="src src-ok" title="{{$T.src_ok}}">✓ {{.InfoHost}}</span>{{end}}</p>{{end}}
+  {{end}}<p class="muted small">{{$T.domain_help}}</p>
+</section>{{end}}
+</div>
+{{end}}{{end}}

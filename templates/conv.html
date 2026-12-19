@@ -8,26 +8,36 @@
     · {{$T.assignee}}: {{if $c.Assignee}}{{$c.Assignee}}{{else}}{{$T.nobody}}{{end}}</p>
 </section>
 
-<div class="card">
-  <h2 class="section-title">{{.T.meta}}</h2>
-  <dl class="facts">
-    {{with $c.C.Customer}}
-    <dt>{{$T.name}}</dt><dd>{{.FirstName}} {{.LastName}}</dd>
-    <dt>{{$T.email}}</dt><dd>{{.Email}}</dd>
-    {{end}}
-    {{with $c.Meta}}
-    <dt>{{$T.m_category}}</dt><dd>{{cat $T .Category}}</dd>
-    {{if .Service}}<dt>{{$T.m_service}}</dt><dd>{{.Service}}</dd>{{end}}
-    {{if .Mastodon}}<dt>{{$T.m_mastodon}}</dt><dd>{{.Mastodon}} <span class="muted">({{$T.unverified}})</span></dd>{{end}}
-    {{if .WhatsApp}}<dt>{{$T.m_whatsapp}}</dt><dd>+{{.WhatsApp}}</dd>{{end}}
-    <dt>{{$T.m_ip}}</dt><dd>{{.IP}}</dd>
-    {{if .Origin}}<dt>{{$T.m_origin}}</dt><dd>{{.Origin}}</dd>{{end}}
-    <dt>{{$T.m_created}}</dt><dd>{{when .CreatedAt}} · {{.FormID}}</dd>
-    {{else}}
-    <dt></dt><dd>{{$T.m_email_only}}</dd>
-    {{end}}
-  </dl>
+<div class="who-grid">
+  <section class="card who-person">
+    <h2 class="section-title">{{.T.person}}</h2>
+    <dl class="facts">
+      {{with $c.C.Customer}}
+      <dt>{{$T.name}}</dt><dd>{{.FirstName}} {{.LastName}}</dd>
+      <dt>{{$T.email}}</dt><dd class="mono">{{.Email}}</dd>
+      {{end}}
+      {{with $c.Meta}}
+      {{if .Mastodon}}<dt>{{$T.m_mastodon}}</dt><dd>{{.Mastodon}} <span class="muted">({{$T.unverified}})</span></dd>{{end}}
+      {{if .WhatsApp}}<dt>{{$T.m_whatsapp}}</dt><dd class="mono">+{{.WhatsApp}}</dd>{{end}}
+      {{end}}
+    </dl>
+  </section>
+  <section class="card who-request">
+    <h2 class="section-title">{{.T.meta}}</h2>
+    <dl class="facts">
+      {{with $c.Meta}}
+      <dt>{{$T.m_category}}</dt><dd>{{cat $T .Category}}</dd>
+      {{if .Service}}<dt>{{$T.m_service}}</dt><dd>{{.Service}}</dd>{{end}}
+      <dt>{{$T.m_ip}}</dt><dd class="mono">{{.IP}}</dd>
+      {{if .Origin}}<dt>{{$T.m_origin}}</dt><dd>{{.Origin}}</dd>{{end}}
+      <dt>{{$T.m_created}}</dt><dd>{{when .CreatedAt}} · <span class="mono">{{.FormID}}</span></dd>
+      {{else}}
+      <dt></dt><dd>{{$T.m_email_only}}</dd>
+      {{end}}
+    </dl>
+  </section>
 </div>
+{{template "lookups" .}}
 
 <h2 class="section-title">{{.T.history}}</h2>
 <ul class="thread">

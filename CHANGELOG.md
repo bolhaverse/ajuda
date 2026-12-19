@@ -2,6 +2,11 @@
 
 All notable changes to ajuda. Versions follow [SemVer](https://semver.org/).
 
+## 1.1.0 — 2026-12-19
+
+- **New, optional settings: `AJUDA_IP_INFO`, `AJUDA_BREACHES`, `AJUDA_REPUTATION`, `AJUDA_DOMAINS` and `AJUDA_HIBP_KEY`, `AJUDA_ABUSEIPDB_KEY`, `AJUDA_CLEANTALK_KEY`.**
+- The conversation page shows the requester and the request in two colored boxes, and below them what is known from outside, the same as aprova: where the form's IP is, the e-mail in public breaches, spam and abuse reports about the IP and e-mail, and the e-mail's domain (registration, hosting, whether a site answers). Only while the conversation is open; nothing is stored.
+
 ## 1.0.2 — 2026-12-19
 
 - The conversation tells who wrote what by color: the person who asked in blue on the left, the team in the accent color on the right, internal notes dashed, events plain.
