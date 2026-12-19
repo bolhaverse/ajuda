@@ -601,3 +601,23 @@ func TestRefusedRequestDoesNotBlock(t *testing.T) {
 		t.Errorf("created %d, want the second request delivered", h.fs.creates)
 	}
 }
+
+// FreeScout names the reply event convo.customer.reply.created (module API & Webhooks).
+func TestHookCustomerReplyEvent(t *testing.T) {
+	h := newHarness(t)
+	body, _ := json.Marshal(map[string]any{"id": 9, "number": 9, "subject": "x", "mailboxId": mbGeneral})
+	req, _ := http.NewRequest("POST", h.app.URL+"/hooks/freescout", strings.NewReader(string(body)))
+	req.Header.Set("X-FreeScout-Event", "convo.customer.reply.created")
+	req.Header.Set("X-FreeScout-Signature", sign([]byte("whkey"), body))
+	res, err := h.app.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 204 || len(h.s.events) != 1 {
+		t.Fatalf("reply event: %d, %d queued", res.StatusCode, len(h.s.events))
+	}
+	if e := <-h.s.events; e.Event != "convo.customer.reply.created" {
+		t.Fatalf("event %q", e.Event)
+	}
+}

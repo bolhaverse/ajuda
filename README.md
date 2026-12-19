@@ -66,7 +66,7 @@ needs:
 
 - PostgreSQL for its own tables (migrations run at start);
 - FreeScout with the API & Webhooks module: a system API key, three mailboxes, a webhook to
-  `http://<ajuda>/hooks/freescout` for `convo.created` and `customer.reply.created`, and a database
+  `http://<ajuda>/hooks/freescout` for `convo.created` and `convo.customer.reply.created`, and a database
   role allowed to `UPDATE users(role)` and `DELETE FROM subscriptions`;
 - a Mastodon app (scope `profile`) for the team's sign-in, a token with `admin:read:accounts` to
   list the team and their e-mails, and a token with `write:statuses` for the @ajuda account;

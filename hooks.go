@@ -8,7 +8,7 @@ package main
 // Two events matter, the ones that do not start in ajuda:
 //   - convo.created: a new conversation (from the form, or an e-mail to the mailbox): everyone
 //     who can see its box is told;
-//   - customer.reply.created: the person who asked answered: the assignee is told, or everyone
+//   - convo.customer.reply.created: the person who asked answered: the assignee is told, or everyone
 //     who can see the box when nobody holds it.
 // The team's own actions in the panel are told by the panel itself (panel.go).
 
@@ -46,7 +46,7 @@ func (s *server) handleHook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch event {
-	case "convo.created", "customer.reply.created":
+	case "convo.created", "convo.customer.reply.created":
 		// the signature covers the body only: the same body again (a replay, or with another
 		// event header) within the window is dropped
 		if !s.firstHook(body, time.Now()) {
@@ -135,7 +135,7 @@ func (s *server) handleEvent(ctx context.Context, e hookEvent) {
 				log.Printf("notify: mattermost: %v", err)
 			}
 		}
-	case "customer.reply.created":
+	case "convo.customer.reply.created":
 		assignee := 0
 		if e.Conv.Assignee != nil {
 			assignee = e.Conv.Assignee.ID
