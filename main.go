@@ -282,6 +282,20 @@ func parseTemplates() (*template.Template, error) {
 			return t.In(saoPaulo).Format("02/01/2006 15:04")
 		},
 		"cat": func(m map[string]string, key string) string { return m["cat_"+key] },
+		"ago": func(m map[string]string, t time.Time) string {
+			d := time.Since(t)
+			switch {
+			case t.IsZero():
+				return ""
+			case d < time.Minute:
+				return m["ago_now"]
+			case d < time.Hour:
+				return fmt.Sprintf(m["ago_min"], int(d.Minutes()))
+			case d < 48*time.Hour:
+				return fmt.Sprintf(m["ago_h"], int(d.Hours()))
+			}
+			return fmt.Sprintf(m["ago_d"], int(d.Hours()/24))
+		},
 	}).ParseFS(templateFS, "templates/*.html")
 }
 

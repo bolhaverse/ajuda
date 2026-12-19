@@ -229,6 +229,7 @@ type page struct {
 	Box         box
 	Filter      string
 	Queue       []queueItem
+	Stats       queueStats
 	Page, Pages int
 	Prev, Next  int
 	Held        int

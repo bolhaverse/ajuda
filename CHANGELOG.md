@@ -2,6 +2,12 @@
 
 All notable changes to ajuda. Versions follow [SemVer](https://semver.org/).
 
+## 1.0.1 — 2026-12-19
+
+- The team's queue looks like the other bolha dashboards: the boxes as buttons, cards that count open requests, requests with you, unassigned ones and those closing by themselves within 3 days (each card filters the queue), and a table with the topic, the account the person typed and how long ago it last moved.
+- The footer says ajuda is built on FreeScout.
+- A team member's first sign-in no longer leaves an error in the help desk's log.
+
 ## 1.0.0 — 2026-12-19
 
 **A new ajuda: requests become conversations the moderation team answers in a panel.** An install now needs PostgreSQL, a FreeScout with the API module, and a Mastodon app for the team's sign-in (see the README).

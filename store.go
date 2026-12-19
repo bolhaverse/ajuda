@@ -112,6 +112,27 @@ func (s *store) request(ctx context.Context, conv int) (*requestMeta, error) {
 	return &m, err
 }
 
+// requestsFor is the form data of several conversations at once (the queue), by conversation id.
+func (s *store) requestsFor(ctx context.Context, convs []int) (map[int]requestMeta, error) {
+	out := map[int]requestMeta{}
+	if len(convs) == 0 {
+		return out, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT conv_id, category, mastodon FROM requests WHERE conv_id = ANY($1)`, convs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var m requestMeta
+		if err := rows.Scan(&m.ConvID, &m.Category, &m.Mastodon); err != nil {
+			return nil, err
+		}
+		out[m.ConvID] = m
+	}
+	return out, rows.Err()
+}
+
 type staffRow struct {
 	Acct     string
 	Name     string

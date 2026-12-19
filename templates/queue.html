@@ -1,33 +1,57 @@
 {{template "head" .}}
 {{$T := .T}}{{$box := .Box}}{{$f := .Filter}}
+<section class="hero">
+  <p class="kicker">{{.T.kicker}}</p>
+  <h1>{{.T.queue}}</h1>
+  <p class="lede">{{.T.queue_lede}}</p>
+</section>
 {{with .Notice}}<p class="notice">{{t $T (printf "ok_%s" .)}}</p>{{end}}
+<nav class="boxes" aria-label="{{.T.team}}">
+  {{range .Boxes}}<a href="/equipe?box={{.}}"{{if eq . $box}} aria-current="page"{{end}}>{{t $T (printf "box_%s" .)}}</a>{{end}}
+  <a class="closed" href="/equipe?box={{$box}}&amp;f=closed"{{if eq $f "closed"}} aria-current="page"{{end}}>{{.T.f_closed}}</a>
+</nav>
 {{if gt .Held 0}}
 <form class="card held" method="post" action="/equipe/retidos">{{.CSRF}}
   <span><strong>{{.Held}}</strong> {{.T.held_n}}</span>
-  <button class="btn2 primary" type="submit" name="do" value="release">{{.T.held_release}}</button>
-  <button class="btn2" type="submit" name="do" value="discard">{{.T.held_discard}}</button>
+  <span class="acts"><button class="btn2 primary" type="submit" name="do" value="release">{{.T.held_release}}</button>
+  <button class="btn2" type="submit" name="do" value="discard">{{.T.held_discard}}</button></span>
 </form>
 {{end}}
-<nav class="navbar" aria-label="boxes">
-  {{range .Boxes}}<a href="/equipe?box={{.}}"{{if eq . $box}} aria-current="page"{{end}}>{{t $T (printf "box_%s" .)}}</a>{{end}}
+<nav class="stats" aria-label="filter">
+  <a href="/equipe?box={{$box}}"{{if eq $f ""}} aria-current="page"{{end}}><span class="lbl">{{.T.f_open}}</span><span class="n">{{.Stats.Open}}</span></a>
+  <a href="/equipe?box={{$box}}&amp;f=mine"{{if eq $f "mine"}} aria-current="page"{{end}}><span class="lbl">{{.T.f_mine}}</span><span class="n hi">{{.Stats.Mine}}</span></a>
+  <a href="/equipe?box={{$box}}&amp;f=free"{{if eq $f "free"}} aria-current="page"{{end}}><span class="lbl">{{.T.f_free}}</span><span class="n">{{.Stats.Free}}</span></a>
+  <a href="/equipe?box={{$box}}&amp;f=closing"{{if eq $f "closing"}} aria-current="page"{{end}}><span class="lbl">{{.T.f_closing}}</span><span class="n">{{.Stats.Closing}}</span></a>
 </nav>
-<nav class="navbar" aria-label="filter">
-  <a href="/equipe?box={{$box}}"{{if eq $f ""}} aria-current="page"{{end}}>{{.T.f_open}}</a>
-  <a href="/equipe?box={{$box}}&amp;f=mine"{{if eq $f "mine"}} aria-current="page"{{end}}>{{.T.f_mine}}</a>
-  <a href="/equipe?box={{$box}}&amp;f=free"{{if eq $f "free"}} aria-current="page"{{end}}>{{.T.f_free}}</a>
-  <a href="/equipe?box={{$box}}&amp;f=closed"{{if eq $f "closed"}} aria-current="page"{{end}}>{{.T.f_closed}}</a>
-</nav>
+<h2 class="rule"><span>{{if eq $f "closed"}}{{.T.closed_of}}{{else}}{{.T.queue_of}}{{end}} {{t $T (printf "box_%s" $box)}}</span></h2>
 {{if .Queue}}
-<ul class="queue">
-  {{range .Queue}}
-  <li><a href="/c/{{.ID}}"{{if .Mine}} class="mine"{{end}}>
-    <span class="num">#{{.Number}}</span>
-    <span class="subj">{{.Subject}}</span>
-    <span class="st st-{{.Status}}">{{t $T (printf "status_%s" .Status)}}</span>
-    <span class="meta">{{.Customer}}{{if .Waiting}} {{$T.waiting}}{{end}} · {{when .Updated}} · {{$T.assignee}}: {{if .Assignee}}{{.Assignee}}{{else}}{{$T.nobody}}{{end}}</span>
-  </a></li>
-  {{end}}
-</ul>
+<div class="tablebox">
+<table class="queue">
+<thead><tr>
+  <th scope="col">{{.T.col_request}}</th>
+  <th scope="col">{{.T.col_who}}</th>
+  <th scope="col">{{.T.col_when}}</th>
+  <th scope="col">{{.T.col_state}}</th>
+</tr></thead>
+<tbody>
+{{range .Queue}}
+<tr{{if .Mine}} class="mine"{{end}}>
+  <th scope="row"><a class="subj" href="/c/{{.ID}}">{{.Subject}}</a>
+    <span class="tags"><span class="num">#{{.Number}}</span>{{if .Category}}<span class="tag tag-{{.Category}}">{{cat $T .Category}}</span>{{end}}</span></th>
+  <td><span class="main">{{if .Customer}}{{.Customer}}{{else}}{{.Email}}{{end}}</span>
+    <span class="sub">{{if .Mastodon}}{{.Mastodon}} · {{$T.unverified_short}}{{else if and .Customer .Email}}{{.Email}}{{else}}{{$T.no_account}}{{end}}</span></td>
+  <td><span class="main mono">{{ago $T .Updated}}</span><span class="sub mono">{{when .Updated}}</span></td>
+  <td><span class="chips">
+    {{if eq .Status "closed"}}<span class="st">{{t $T "status_closed"}}</span>
+    {{else}}{{if .Mine}}<span class="st st-mine">{{$T.st_mine}}</span>{{else if .Assignee}}<span class="st">{{.Assignee}}</span>{{else}}<span class="st st-new">{{$T.st_free}}</span>{{end}}
+    {{if .Waiting}}<span class="st st-replied">{{$T.st_replied}}</span>{{else}}<span class="st">{{t $T (printf "status_%s" .Status)}}</span>{{end}}
+    {{if .Closing}}<span class="st st-closing">{{$T.st_closing}}</span>{{end}}{{end}}
+  </span></td>
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
 {{if gt .Pages 1}}<p class="pager">
   {{if .Prev}}<a href="/equipe?box={{$box}}&amp;f={{$f}}&amp;page={{.Prev}}">{{.T.prev}}</a>{{end}}
   <span>{{.T.page_of}} {{.Page}}/{{.Pages}}</span>

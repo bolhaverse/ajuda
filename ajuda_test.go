@@ -621,3 +621,39 @@ func TestHookCustomerReplyEvent(t *testing.T) {
 		t.Fatalf("event %q", e.Event)
 	}
 }
+
+// The queue counts the box's open requests in the cards, filters by them, flags the ones about
+// to close by themselves and shows the category and account the form recorded.
+func TestQueueCardsAndFilters(t *testing.T) {
+	h := newHarness(t)
+	c := h.client("guto", "Fundador")
+	h.do(c, "GET", "/equipe", nil) // creates guto's FreeScout user
+	me := h.fsUserOf("guto")
+	free := h.fs.add(mbGeneral, "ninguém pegou")
+	mine := h.fs.add(mbGeneral, "está comigo")
+	old := h.fs.add(mbGeneral, "esperando há 12 dias")
+	h.fs.mu.Lock()
+	h.fs.convs[mine].Assignee = &fsPerson{ID: me, Type: "user", FirstName: "guto"}
+	h.fs.convs[old].Status = statusPending
+	h.fs.convs[old].Assignee = &fsPerson{ID: me + 100, Type: "user", FirstName: "outra"}
+	h.fs.convs[old].UpdatedAt = time.Now().Add(-12 * 24 * time.Hour)
+	h.fs.mu.Unlock()
+	if err := h.s.store.saveRequest(context.Background(), requestMeta{ConvID: free, FormID: "f-1", Box: boxGeneral,
+		Category: "account", Mastodon: "@ana", CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	_, body := h.do(c, "GET", "/equipe", nil)
+	for _, want := range []string{`<span class="n">3</span>`, `<span class="n hi">1</span>`, "Minha conta", "@ana · não verificado", "Fecha em breve", "FreeScout"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("queue lacks %q", want)
+		}
+	}
+	for f, want := range map[string][]string{"mine": {"está comigo"}, "free": {"ninguém pegou"}, "closing": {"esperando há 12 dias"}} {
+		_, body := h.do(c, "GET", "/equipe?f="+f, nil)
+		for _, s := range []string{"ninguém pegou", "está comigo", "esperando há 12 dias"} {
+			if strings.Contains(body, ">"+s+"<") != contains(want, s) {
+				t.Errorf("f=%s: %q shown = %v", f, s, !contains(want, s))
+			}
+		}
+	}
+}

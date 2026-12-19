@@ -28,11 +28,23 @@ type queueItem struct {
 	Status   string
 	Box      box
 	Customer string
+	Email    string
+	Category string // from the form; empty when it came by e-mail
+	Mastodon string // as typed in the form, never verified
 	Assignee string
 	Mine     bool
 	Updated  time.Time
 	Waiting  bool // the last word is the requester's
+	Closing  bool // waiting on the requester and closes by itself within closingSoon
 }
+
+// queueStats are the cards above the queue: the open conversations of the box.
+type queueStats struct {
+	Open, Mine, Free, Closing int
+}
+
+// closingSoon is how early the queue warns that a conversation will close by itself.
+const closingSoon = 3 * 24 * time.Hour
 
 // member is the signed-in person and the role they act with: the role in the session (from
 // sign-in), capped by the current team list from bolha.us (refreshed every 30 min), so someone
@@ -71,11 +83,9 @@ func (s *server) handleQueue(w http.ResponseWriter, r *http.Request) {
 		p.Box = p.Boxes[0]
 	}
 	p.Filter = q.Get("f")
-	statuses := []string{statusActive, statusPending}
 	switch p.Filter {
 	case "closed":
-		statuses = []string{statusClosed}
-	case "mine", "free":
+	case "mine", "free", "closing":
 	default:
 		p.Filter = ""
 	}
@@ -91,28 +101,44 @@ func (s *server) handleQueue(w http.ResponseWriter, r *http.Request) {
 	if page < 1 {
 		page = 1
 	}
-	lf := listFilter{MailboxID: s.policy.mailboxes[p.Box], Statuses: statuses, Page: page, PageSize: 50}
-	if p.Filter == "mine" {
-		lf.AssignedTo = me
+	// The open list feeds the cards and, filtered here, the open views; "closed" lists apart.
+	open := listFilter{MailboxID: s.policy.mailboxes[p.Box], Statuses: []string{statusActive, statusPending}, Page: 1, PageSize: 100}
+	if p.Filter != "closed" {
+		open.Page = page
 	}
-	list, pg, err := s.fs.listConversations(ctx, lf)
+	list, pg, err := s.fs.listConversations(ctx, open)
 	if err != nil {
 		log.Printf("panel: queue: %v", err)
 		s.renderError(w, r, http.StatusBadGateway)
 		return
 	}
-	for _, c := range list {
-		if c.MailboxID != lf.MailboxID {
-			continue // FreeScout filters by mailbox; checked again, as everything else is
+	items := s.queueItems(ctx, list, open.MailboxID, p.Box, me)
+	p.Stats.Open = pg.TotalElements
+	for _, it := range items {
+		switch {
+		case it.Mine:
+			p.Stats.Mine++
+		case it.Assignee == "":
+			p.Stats.Free++
 		}
-		if p.Filter == "free" && c.Assignee != nil {
+		if it.Closing {
+			p.Stats.Closing++
+		}
+	}
+	if p.Filter == "closed" {
+		closed := listFilter{MailboxID: open.MailboxID, Statuses: []string{statusClosed}, Page: page, PageSize: 50}
+		list, pg, err = s.fs.listConversations(ctx, closed)
+		if err != nil {
+			log.Printf("panel: queue: %v", err)
+			s.renderError(w, r, http.StatusBadGateway)
+			return
+		}
+		items = s.queueItems(ctx, list, open.MailboxID, p.Box, me)
+	}
+	for _, it := range items {
+		if (p.Filter == "mine" && !it.Mine) || (p.Filter == "free" && it.Assignee != "") ||
+			(p.Filter == "closing" && !it.Closing) {
 			continue
-		}
-		it := queueItem{ID: c.ID, Number: c.Number, Subject: c.Subject, Status: c.Status, Box: p.Box,
-			Customer: c.Customer.name(), Updated: c.UpdatedAt, Waiting: c.Waiting.LatestReplyFrom == "customer"}
-		if c.Assignee != nil {
-			it.Assignee = c.Assignee.name()
-			it.Mine = c.Assignee.ID == me
 		}
 		p.Queue = append(p.Queue, it)
 	}
@@ -127,6 +153,40 @@ func (s *server) handleQueue(w http.ResponseWriter, r *http.Request) {
 		_, p.Held = s.spool.count()
 	}
 	s.render(w, http.StatusOK, "queue.html", p)
+}
+
+// queueItems turns a FreeScout list into queue rows, with the form data kept here.
+func (s *server) queueItems(ctx context.Context, list []fsConversation, mailbox int, b box, me int) []queueItem {
+	ids := make([]int, 0, len(list))
+	for _, c := range list {
+		ids = append(ids, c.ID)
+	}
+	meta, err := s.store.requestsFor(ctx, ids)
+	if err != nil {
+		log.Printf("panel: queue form data: %v", err) // the queue still shows, without categories
+	}
+	warn := time.Now().Add(-time.Duration(s.cfg.autocloseDays)*24*time.Hour + closingSoon)
+	var out []queueItem
+	for _, c := range list {
+		if c.MailboxID != mailbox {
+			continue // FreeScout filters by mailbox; checked again, as everything else is
+		}
+		it := queueItem{ID: c.ID, Number: c.Number, Subject: c.Subject, Status: c.Status, Box: b,
+			Customer: c.Customer.name(), Updated: c.UpdatedAt, Waiting: c.Waiting.LatestReplyFrom == "customer"}
+		if c.Customer != nil {
+			it.Email = c.Customer.Email
+		}
+		if m, ok := meta[c.ID]; ok {
+			it.Category, it.Mastodon = m.Category, m.Mastodon
+		}
+		if c.Assignee != nil {
+			it.Assignee = c.Assignee.name()
+			it.Mine = c.Assignee.ID == me
+		}
+		it.Closing = s.cfg.autocloseDays > 0 && c.Status == statusPending && !it.Waiting && c.UpdatedAt.Before(warn)
+		out = append(out, it)
+	}
+	return out
 }
 
 // convView is a conversation as the panel shows it.
