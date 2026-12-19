@@ -378,7 +378,7 @@ func (f *freescout) userByEmail(ctx context.Context, email string) (*fsUser, err
 // the user up by e-mail afterwards instead of trusting the answer.
 func (f *freescout) createUser(ctx context.Context, first, last, email string) error {
 	_, err := f.do(ctx, http.MethodPost, "/users", map[string]any{
-		"firstName": first, "lastName": last, "email": email,
+		"firstName": first, "lastName": last, "email": email, "role": "user",
 	}, nil)
 	return err
 }
