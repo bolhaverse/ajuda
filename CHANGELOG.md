@@ -2,6 +2,12 @@
 
 All notable changes to ajuda. Versions follow [SemVer](https://semver.org/).
 
+## 1.0.2 — 2026-12-19
+
+- The conversation tells who wrote what by color: the person who asked in blue on the left, the team in the accent color on the right, internal notes dashed, events plain.
+- A reply by e-mail no longer repeats the quoted earlier messages, and one without a name shows the sender's e-mail.
+- Fixed: the header of each message looked like a pill since 1.0.1.
+
 ## 1.0.1 — 2026-12-19
 
 - The team's queue looks like the other bolha dashboards: the boxes as buttons, cards that count open requests, requests with you, unassigned ones and those closing by themselves within 3 days (each card filters the queue), and a table with the topic, the account the person typed and how long ago it last moved.

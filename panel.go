@@ -189,6 +189,17 @@ func (s *server) queueItems(ctx context.Context, list []fsConversation, mailbox 
 	return out
 }
 
+// quoteStart is the line a mail client puts above the message being answered.
+var quoteStart = regexp.MustCompile(`(?m)^\s*(On .{4,200} wrote:|Em .{4,200} escreveu:|-{2,} ?Original Message ?-{2,}|-{2,} ?Mensagem original ?-{2,})\s*$`)
+
+// withoutQuote cuts the quoted earlier messages from an e-mail reply: the panel already shows them.
+func withoutQuote(s string) string {
+	if loc := quoteStart.FindStringIndex(s); loc != nil && strings.TrimSpace(s[:loc[0]]) != "" {
+		return strings.TrimSpace(s[:loc[0]])
+	}
+	return s
+}
+
 // convView is a conversation as the panel shows it.
 type convView struct {
 	C        *fsConversation
@@ -263,9 +274,15 @@ func (s *server) handleConv(w http.ResponseWriter, r *http.Request) {
 	for i := len(c.Embedded.Threads) - 1; i >= 0; i-- {
 		t := c.Embedded.Threads[i]
 		tv := threadView{Kind: t.Type, At: t.CreatedAt, Author: t.CreatedBy.name()}
+		if tv.Author == "" && t.CreatedBy != nil {
+			tv.Author = t.CreatedBy.Email // a reply by e-mail from someone without a name
+		}
 		switch t.Type {
 		case "customer", "message", "note":
 			tv.Text = htmlToText(t.Body)
+			if t.Type == "customer" {
+				tv.Text = withoutQuote(tv.Text)
+			}
 		case "lineitem":
 			tv.Kind, tv.Text = "event", t.Action.Text
 		default:

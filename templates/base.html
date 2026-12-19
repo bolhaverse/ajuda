@@ -13,7 +13,7 @@
 <header class="top">
   <a class="brand" href="{{if .User}}/equipe{{else}}/{{end}}"><span class="bubble"></span>{{.T.title}}</a>
   <nav class="toplinks" aria-label="{{.T.team}}">
-    {{if .User}}<span class="who"><span class="lbl">{{.T.team}}</span><strong>@{{.User.ID}}</strong>{{if .Role}}<span class="role">{{.Role}}</span>{{end}}</span>
+    {{if .User}}<span class="me"><span class="lbl">{{.T.team}}</span><strong>@{{.User.ID}}</strong>{{if .Role}}<span class="role">{{.Role}}</span>{{end}}</span>
     <a class="pill" href="/equipe/preferencias"{{if eq .Path "/equipe/preferencias"}} aria-current="page"{{end}}>{{.T.prefs}}</a>{{end}}
     <a class="pill" href="/release-notes"{{if .Notes}} aria-current="page"{{end}}>{{.T.notes}}</a>
     {{if .User}}<form method="post" action="/logout">{{.CSRF}}<button class="pill" type="submit">{{.T.signout}}</button></form>{{end}}

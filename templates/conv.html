@@ -33,7 +33,7 @@
 <ul class="thread">
   {{range $c.Threads}}
   <li class="k-{{.Kind}}">
-    <div class="who"><strong>{{.Author}}</strong><span>{{t $T (printf "k_%s" .Kind)}}</span><span>{{when .At}}</span></div>
+    <div class="by"><strong>{{.Author}}</strong><span class="kind">{{t $T (printf "k_%s" .Kind)}}</span><span class="at">{{when .At}}</span></div>
     <p class="body">{{.Text}}</p>
   </li>
   {{end}}

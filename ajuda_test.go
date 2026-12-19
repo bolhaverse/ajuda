@@ -657,3 +657,18 @@ func TestQueueCardsAndFilters(t *testing.T) {
 		}
 	}
 }
+
+// An e-mail reply loses the quoted earlier messages: the panel shows them already.
+func TestWithoutQuote(t *testing.T) {
+	cases := map[string]string{
+		"Resolvido!\n\nOn 19 Dec 2026 at 17:41 -0400, ajuda <ajuda-teste@bolha.us>, wrote:\n> Blz": "Resolvido!",
+		"Obrigado\nEm sex., 19 de dez. de 2026 às 17:41, ajuda escreveu:\n> oi":                    "Obrigado",
+		"On Monday I tried again and it wrote: nothing":                                            "On Monday I tried again and it wrote: nothing",
+		"On 19 Dec 2026, x wrote:\n> only a quote":                                                 "On 19 Dec 2026, x wrote:\n> only a quote",
+	}
+	for in, want := range cases {
+		if got := withoutQuote(in); got != want {
+			t.Errorf("withoutQuote(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
