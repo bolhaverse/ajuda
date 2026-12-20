@@ -12,6 +12,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"sort"
 	"time"
 
 	"gitlab.gutocarvalho.net/open/gcn/goweb/pgkit"
@@ -186,29 +187,52 @@ func (s *store) allStaff(ctx context.Context) ([]staffRow, error) {
 
 // syncStaff records the team as the instance lists it: everyone listed is active with their
 // current role and e-mail; whoever is no longer listed becomes inactive (kept, with their
-// FreeScout user, so the history keeps their name). DM preferences survive.
-func (s *store) syncStaff(ctx context.Context, team []member) error {
+// FreeScout user, so the history keeps their name). DM preferences survive. It returns who was
+// active and is no longer listed, so their sessions can end (refreshStaff).
+func (s *store) syncStaff(ctx context.Context, team []member) (left []string, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer tx.Rollback() //nolint:errcheck // after Commit it is a no-op
-	if _, err := tx.ExecContext(ctx, `UPDATE staff SET active=false`); err != nil {
-		return err
+	rows, err := tx.QueryContext(ctx, `UPDATE staff SET active=false WHERE active RETURNING acct`)
+	if err != nil {
+		return nil, err
+	}
+	was := map[string]bool{}
+	for rows.Next() {
+		var acct string
+		if err := rows.Scan(&acct); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		was[acct] = true
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO sync_state (name, at) VALUES ('staff', now())
 	  ON CONFLICT (name) DO UPDATE SET at=EXCLUDED.at`); err != nil {
-		return err
+		return nil, err
 	}
 	for _, m := range team {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO staff (acct, name, role, email, active, updated_at)
 		  VALUES ($1,$2,$3,$4,true,now())
 		  ON CONFLICT (acct) DO UPDATE SET name=EXCLUDED.name, role=EXCLUDED.role, email=EXCLUDED.email,
 		  active=true, updated_at=now()`, m.Acct, m.Name, m.Role, m.Email); err != nil {
-			return err
+			return nil, err
 		}
+		delete(was, m.Acct)
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	for acct := range was {
+		left = append(left, acct)
+	}
+	sort.Strings(left)
+	return left, nil
 }
 
 // staffSyncedAt is when the team list last synced (zero if never).

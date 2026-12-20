@@ -316,7 +316,7 @@ func TestTokenCLINeedsDays(t *testing.T) {
 	toks := newTokens(t.TempDir())
 	for _, args := range [][]string{
 		{"add", "bot"}, {"add", "bot", "--days", "0"}, {"add", "bot", "--days", "366"},
-		{"add", "bot", "--days", "30", "--days", "3650"}, {"add", "bot", "--days"}, {"add", "bot", "--days", "x"},
+		{"add", "bot", "--days", "30", "--days", "3650"}, {"add", "bot", "--days", "30", "--days", "0"}, {"add", "bot", "--days"}, {"add", "bot", "--days", "x"},
 	} {
 		if err := tokenCLI(toks, args, io.Discard); err == nil {
 			t.Errorf("%v accepted", args)
@@ -405,5 +405,107 @@ func TestAuditRecordsVia(t *testing.T) {
 	_, out := h.apiCall(tok, "GET", "/api/v1/conversations/"+itoa(gen), "")
 	if a := out["audit"].([]any); len(a) != 2 || a[0].(map[string]any)["via"] != "api:"+info.ID {
 		t.Errorf("api audit %v", a)
+	}
+}
+
+// sessionOf is the cookies c holds now. h.client shares one *http.Client (httptest's) and only
+// swaps its jar, so take them right after the sign-in.
+func (h *harness) sessionOf(c *http.Client) []*http.Cookie {
+	h.t.Helper()
+	u, _ := url.Parse(h.app.URL)
+	cs := c.Jar.Cookies(u)
+	if len(cs) == 0 {
+		h.t.Fatal("no cookies after sign-in")
+	}
+	return cs
+}
+
+// browser is a client of its own holding a copy of cs (a cookie copied off a device).
+func (h *harness) browser(cs []*http.Cookie) *http.Client {
+	c := *h.app.Client()
+	c.Jar, _ = cookiejar.New(nil)
+	u, _ := url.Parse(h.app.URL)
+	c.Jar.SetCookies(u, cs)
+	return &c
+}
+
+// signedIn tells whether ajuda still takes the session in cs.
+func signedIn(a *auth.Auth, base string, cs []*http.Cookie) bool {
+	r := httptest.NewRequest("GET", base+"/equipe", nil)
+	for _, c := range cs {
+		r.AddCookie(c)
+	}
+	_, ok := a.User(r)
+	return ok
+}
+
+// Logging out ends the session on the server (goweb 0.25.0): a copy of the cookie taken before
+// is refused afterwards, also by a restarted server reading sessions.json from the data dir.
+func TestLogoutEndsTheSession(t *testing.T) {
+	h := newHarness(t)
+	c := h.client("bia", "Sábios")
+	saved := h.sessionOf(c)
+	if !signedIn(h.s.auth, h.app.URL, saved) {
+		t.Fatal("not signed in")
+	}
+	if code, _ := h.do(h.browser(saved), "GET", "/equipe/preferencias", nil); code != 200 {
+		t.Fatalf("panel before logout: %d", code)
+	}
+	if code, _ := h.do(c, "POST", "/logout", url.Values{}); code != 303 {
+		t.Fatalf("logout: %d", code)
+	}
+	if signedIn(h.s.auth, h.app.URL, saved) {
+		t.Error("the cookie still works after logout")
+	}
+	if code, _ := h.do(h.browser(saved), "GET", "/equipe/preferencias", nil); code == 200 {
+		t.Errorf("replayed cookie reached the panel: %d", code)
+	}
+	if _, err := os.Stat(filepath.Join(h.s.cfg.dataDir, "sessions.json")); err != nil {
+		t.Errorf("sessions.json in the data dir: %v", err)
+	}
+	restarted, err := auth.New(h.s.cfg.auth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if signedIn(restarted, h.app.URL, saved) {
+		t.Error("the cookie works again after a restart")
+	}
+}
+
+// A member taken off the team list loses their open panel sessions at the next sync, and coming
+// back does not revive them; the others keep theirs.
+func TestRemovedMemberLosesSessions(t *testing.T) {
+	h := newHarness(t)
+	ana := map[string]any{"username": "ana", "role": map[string]any{"id": "1", "name": "Protetores"}}
+	bia := map[string]any{"username": "bia", "role": map[string]any{"id": "5", "name": "Sábios"}}
+	h.masto.team = []map[string]any{ana, bia}
+	h.s.refreshStaff(context.Background())
+	bs := h.sessionOf(h.client("bia", "Sábios"))
+	as := h.sessionOf(h.client("ana", "Protetores"))
+	if code, _ := h.do(h.browser(bs), "GET", "/equipe/preferencias", nil); code != 200 {
+		t.Fatalf("panel before the removal: %d", code)
+	}
+	setTeam := func(team ...map[string]any) {
+		h.masto.mu.Lock()
+		h.masto.team = team
+		h.masto.mu.Unlock()
+		h.s.refreshStaff(context.Background())
+	}
+	setTeam(ana)
+	if signedIn(h.s.auth, h.app.URL, bs) {
+		t.Error("removed member's session still works")
+	}
+	if !signedIn(h.s.auth, h.app.URL, as) {
+		t.Error("a member still on the list lost her session")
+	}
+	setTeam(ana, bia)
+	if signedIn(h.s.auth, h.app.URL, bs) {
+		t.Error("re-added member's old session came back")
+	}
+	if code, _ := h.do(h.browser(bs), "GET", "/equipe/preferencias", nil); code == 200 {
+		t.Errorf("re-added member's old cookie reached the panel: %d", code)
+	}
+	if code, _ := h.do(h.browser(as), "GET", "/equipe/preferencias", nil); code != 200 {
+		t.Errorf("the other member's panel: %d", code)
 	}
 }

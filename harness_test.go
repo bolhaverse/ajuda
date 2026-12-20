@@ -17,6 +17,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -441,7 +442,8 @@ func newHarnessWith(t *testing.T, change func(*config)) *harness {
 		instance: mts.URL, staffRoleIDs: []int{1, 5, 3}, lookupToken: "lookup", dmToken: "dm",
 		autocloseDays: 14, retentionDays: 365,
 		auth: auth.Config{App: "ajuda", BaseURL: app.URL, Secret: []byte("secret-for-tests-0123456789abcdefghij"),
-			Roles: roles, Provider: &auth.Mastodon{Instance: mts.URL, ClientID: "id", ClientSecret: "sec"}},
+			Roles: roles, Provider: &auth.Mastodon{Instance: mts.URL, ClientID: "id", ClientSecret: "sec"},
+			SessionsFile: filepath.Join(dataDir, "sessions.json")}, // what FromEnv sets in production
 	}
 	if change != nil {
 		change(&cfg)

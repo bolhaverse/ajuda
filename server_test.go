@@ -199,6 +199,20 @@ func TestConfig(t *testing.T) {
 	if err != nil || c.lang != "pt" || c.listen != ":8080" || c.autocloseDays != 14 || c.retentionDays != 365 {
 		t.Fatalf("defaults: %v %+v", err, c)
 	}
+	// logout and removed members' sessions survive a restart: the list lives in the data dir
+	if c.dataDir != "/data" || c.auth.SessionsFile != "/data/sessions.json" {
+		t.Errorf("sessions file: %q in %q", c.auth.SessionsFile, c.dataDir)
+	}
+	t.Setenv("AJUDA_DATA_DIR", "/srv/ajuda")
+	if c, _ := loadConfig(); c.auth.SessionsFile != "/srv/ajuda/sessions.json" {
+		t.Errorf("sessions file follows AJUDA_DATA_DIR: %q", c.auth.SessionsFile)
+	}
+	t.Setenv("AJUDA_SESSIONS_FILE", "/elsewhere/s.json")
+	if c, _ := loadConfig(); c.auth.SessionsFile != "/elsewhere/s.json" {
+		t.Errorf("AJUDA_SESSIONS_FILE: %q", c.auth.SessionsFile)
+	}
+	t.Setenv("AJUDA_DATA_DIR", "")
+	t.Setenv("AJUDA_SESSIONS_FILE", "")
 	for k, v := range map[string]string{
 		"AJUDA_SECRET": "short", "AJUDA_DB": "", "AJUDA_FREESCOUT_KEY": "", "AJUDA_MAILBOX_GENERAL": "",
 		"AJUDA_MAILBOX_COUNCIL": "x", "AJUDA_MAILBOX_FOUNDER": "", "AJUDA_LOOKUP_TOKEN": "", "AJUDA_LANG": "fr", "AJUDA_LISTEN": "8080", "AJUDA_FAMILY": "x",

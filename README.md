@@ -223,7 +223,8 @@ stored. The e-mail goes to the breach providers, its hash and the IP to the repu
 the domain to iptools and the domain's own site: say so in the privacy policy.
 
 The image (`registry.gutocarvalho.net/images/ajuda`, public) is distroless, runs as nonroot and has
-a read-only filesystem. `/data` holds the spool. The bolhaverse runs it from its own
+a read-only filesystem. `/data` (writable) holds the spool, the service tokens (`tokens.json`) and
+the sessions ended by logout or by leaving the team (`sessions.json`, `AJUDA_SESSIONS_FILE` to move it). The bolhaverse runs it from its own
 infrastructure repo, with the same steps.
 
 Coming from the 0.x form: run `ajuda -import-v0 /data/requests.jsonl` inside the container, with

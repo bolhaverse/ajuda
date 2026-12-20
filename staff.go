@@ -229,15 +229,17 @@ func splitName(name, acct string) (string, string) {
 }
 
 // refreshStaff keeps the staff table in step with the instance (the job, every 30 minutes, and
-// a sign-in not on the list, once a minute at most). After a successful sync it deletes the
-// personal tokens of whoever is no longer on the list; after a failure it checks staleness.
+// a sign-in not on the list, once a minute at most). After a successful sync it ends the panel
+// sessions and deletes the personal tokens of whoever is no longer on the list; after a failure
+// it checks staleness.
 func (s *server) refreshStaff(ctx context.Context) {
 	team, err := s.dir.members(ctx)
 	if err == nil && len(team) == 0 {
 		return // no lookup token
 	}
+	var left []string
 	if err == nil {
-		err = s.store.syncStaff(ctx, team)
+		left, err = s.store.syncStaff(ctx, team)
 	}
 	if err != nil {
 		log.Printf("staff: %v", err)
@@ -245,7 +247,23 @@ func (s *server) refreshStaff(ctx context.Context) {
 		return
 	}
 	s.setStaffSynced(time.Now())
+	for _, acct := range left {
+		s.endSessions(acct)
+	}
 	s.revokeLeftTokens(ctx)
+}
+
+// endSessions ends every panel session a member holds (goweb RevokeSessions), so one taken off
+// the team list is out at once and coming back later does not revive an old cookie. onTeam
+// already refuses them while they are off the list; this keeps their sessions from outliving
+// it. Called on the change (syncStaff's left), not on every sync: each call keeps an entry in
+// sessions.json for another SessionTTL.
+func (s *server) endSessions(acct string) {
+	if err := s.auth.RevokeSessions(teamSource + ":" + acct); err != nil {
+		log.Printf("staff: sessions of %s ended in memory only: %v", acct, err)
+		return
+	}
+	log.Printf("staff: %s left the team list, sessions ended", acct)
 }
 
 func (s *server) setStaffSynced(t time.Time) {
@@ -302,6 +320,7 @@ func (s *server) revokeLeftTokens(ctx context.Context) {
 				continue
 			}
 			log.Printf("staff: %s left the team list, token %s deleted", acct, tok.ID)
+			s.endSessions(acct) // pairs with the token: also covers a crash between the sync and here
 		}
 	}
 }

@@ -84,6 +84,9 @@ docker build --build-arg BUILD=local -t ajuda:local .
     in. No session ever reaches the API (`TestAPIAccessAndWrites`, `TestPersonalTokens`,
     `TestTokenOwnerMustBeKnown`, `TestPanelNeedsTeamSignIn`, `TestStaleTeamListRefusesPersonalTokens`,
     `TestStaleSyncSurvivesRestart`, `TestRemovedMemberLosesTokens`, `TestAuditRecordsVia`).
+    Leaving the team list also ends the member's panel sessions (`RevokeSessions` on the change
+    and with each deleted token), and logout ends the session on the server; both are kept in
+    `<data dir>/sessions.json` (`TestRemovedMemberLosesSessions`, `TestLogoutEndsTheSession`).
 11. **Retention**: whatever ajuda stores about a request goes when the conversation goes
     (`forgetConversation`); a new table must join that.
 

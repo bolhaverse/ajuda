@@ -355,7 +355,8 @@ var saoPaulo = func() *time.Location {
 const maxServiceTokenDays = 365
 
 // tokenCLI is goweb's token CLI with one rule more: "add" needs --days, 1 to 365 (goweb makes a
-// token that never ends without it). Every --days given is checked, since the last one wins.
+// token that never ends without it, with a warning, and with --days 0 on purpose: both are
+// refused here). Every --days given is checked, since the last one wins.
 func tokenCLI(t *auth.Tokens, args []string, stdout io.Writer) error {
 	if len(args) > 0 && args[0] == "add" {
 		days := 0

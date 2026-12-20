@@ -23,7 +23,7 @@ services:
       AJUDA_FREESCOUT_URL: http://${FREESCOUT_HOST:?set FREESCOUT_HOST in .env}
       AJUDA_DATA_DIR: /data
     volumes:
-      - ./data/ajuda:/data   # the spool: requests waiting for FreeScout
+      - ./data/ajuda:/data   # the spool, tokens.json and sessions.json
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

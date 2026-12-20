@@ -686,8 +686,8 @@ func TestConversationLookups(t *testing.T) {
 	ipt := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		asks.Add(1)
 		switch r.URL.Path {
-		case "/api/v1/203.0.113.9":
-			fmt.Fprint(w, `{"ip":"203.0.113.9","city":"Campo Grande","region":"MS","country":"BR","asn":{"asn":"AS28573","name":"<b>Claro</b>"}}`)
+		case "/api/v1/177.38.10.9":
+			fmt.Fprint(w, `{"ip":"177.38.10.9","city":"Campo Grande","region":"MS","country":"BR","asn":{"asn":"AS28573","name":"<b>Claro</b>"}}`)
 		case "/api/v1/domain/exemplo.test":
 			fmt.Fprint(w, `{"domain":"exemplo.test","registrable":"exemplo.test","state":"registered","created":"2026-12-10","age_days":9,"registrar":"Registrar X"}`)
 		default:
@@ -703,7 +703,7 @@ func TestConversationLookups(t *testing.T) {
 	c := h.client("guto", "Fundador")
 	id := h.fs.add(mbGeneral, "não consigo entrar")
 	if err := h.s.store.saveRequest(context.Background(), requestMeta{ConvID: id, FormID: "f-9", Box: boxGeneral,
-		Category: "account", IP: "203.0.113.9", CreatedAt: time.Now()}); err != nil {
+		Category: "account", IP: "177.38.10.9", CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	_, body := h.do(c, "GET", "/c/"+itoa(id), nil)

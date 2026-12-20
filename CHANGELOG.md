@@ -6,6 +6,16 @@ All notable changes to ajuda. Versions follow [SemVer](https://semver.org/).
 
 - **Installing outside the bolhaverse:** `docker-compose.yml` now brings everything (ajuda, PostgreSQL and FreeScout, with the spool on a volume and the databases and roles made on first boot), and the README has the steps: the Mastodon instance (roles, Manage Users, the sign-in app, the @ajuda account and its two tokens, how to test them), FreeScout (the paid API & Webhooks module, mailboxes, webhook, webhook key, ajuda's narrow grant), the first start and upgrades. The settings split in two: `.env` for compose (passwords, FreeScout's address) and `ajuda.env` for the app, with neutral example values.
 
+## 1.4.1 — 2026-12-20
+
+goweb v0.25.0. No new required setting: `/data` was already writable.
+
+- **Logging out ends the session on the server.** A copy of the cookie stops working at once, also after a restart: ended sessions are kept in `/data/sessions.json` (`AJUDA_SESSIONS_FILE` moves it). Cookies from before this version are only cleared by logout and end on their own within the session lifetime.
+- **Leaving the team ends the panel sessions too.** When a sync with bolha.us finds a member no longer on the list, every session they hold ends with their personal tokens, so coming back later does not revive an old cookie.
+- The API page refuses a token form that fails the CSRF check with its own message ("the form expired or came from another site").
+- `ajuda token add` still needs `--days`, 1 to 365; goweb's `--days 0` (a token that never ends) stays refused.
+- The IP lookups skip more addresses that are not on the public internet (CGNAT, benchmarking, documentation and reserved ranges, NAT64, 6to4, Teredo): a requester behind 6to4 or Teredo gets no origin or reputation card; the e-mail checks still run.
+
 ## 1.4.0 — 2026-12-20
 
 Security fixes from the review of 2026-12-20 (Strix and by hand). No new setting.
