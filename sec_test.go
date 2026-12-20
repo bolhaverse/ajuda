@@ -281,6 +281,36 @@ func TestStaleTeamListRefusesPersonalTokens(t *testing.T) {
 	}
 }
 
+// The staleness clock is in the database: a restart with a stale last sync keeps personal
+// tokens paused (it doesn't start a fresh 2 hours), and a good sync is remembered.
+func TestStaleSyncSurvivesRestart(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	h.staff("bia", "Sábios", "")
+	_, tok, _ := h.s.tokens.CreateOwned("mastodon:bia", auth.Viewer, "x", 1, []string{"read"})
+	restart := func() *server {
+		s, err := newServer(h.s.cfg, h.s.tmpl, h.s.store)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if _, err := restart().actorFor(ctx, tok); err != errStaleTeam {
+		t.Errorf("never synced, after a restart: %v", err)
+	}
+	if _, err := h.db.Exec(`INSERT INTO sync_state (name, at) VALUES ('staff', now() - interval '3 hours')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := restart().actorFor(ctx, tok); err != errStaleTeam {
+		t.Errorf("stale sync, after a restart: %v", err)
+	}
+	h.masto.team = []map[string]any{{"username": "bia", "role": map[string]any{"id": "5", "name": "Sábios"}}}
+	h.s.refreshStaff(ctx)
+	if _, err := restart().actorFor(ctx, tok); err != nil {
+		t.Errorf("after a good sync and a restart: %v", err)
+	}
+}
+
 // "ajuda token add" needs --days, at most 365, and every --days given is checked.
 func TestTokenCLINeedsDays(t *testing.T) {
 	toks := newTokens(t.TempDir())

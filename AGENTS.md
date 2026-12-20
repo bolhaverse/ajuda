@@ -83,7 +83,7 @@ docker build --build-arg BUILD=local -t ajuda:local .
     leave it; the panel and the API take only the bolha.us sign-in and roles `AJUDA_ROLES` lets
     in. No session ever reaches the API (`TestAPIAccessAndWrites`, `TestPersonalTokens`,
     `TestTokenOwnerMustBeKnown`, `TestPanelNeedsTeamSignIn`, `TestStaleTeamListRefusesPersonalTokens`,
-    `TestRemovedMemberLosesTokens`, `TestAuditRecordsVia`).
+    `TestStaleSyncSurvivesRestart`, `TestRemovedMemberLosesTokens`, `TestAuditRecordsVia`).
 11. **Retention**: whatever ajuda stores about a request goes when the conversation goes
     (`forgetConversation`); a new table must join that.
 

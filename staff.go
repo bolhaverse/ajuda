@@ -53,7 +53,8 @@ type directory struct {
 // as a member: another provider's "bia" is not the team's bia.
 const teamSource = "mastodon"
 
-// staleAfter: with no successful sync for this long, personal tokens pause (the list may still
+// staleAfter: with no successful sync for this long (kept in the database, so restarts don't
+// reset it), personal tokens pause (the list may still
 // name someone bolha.us removed) and the team is told once. The panel keeps working: it caps
 // the session's role by the same list, and locking the team out while bolha.us is down would
 // hurt more than it protects.

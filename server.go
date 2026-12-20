@@ -53,7 +53,7 @@ type server struct {
 	// the team list's freshness (staff.go): personal tokens pause when it is older than staleAfter
 	teamRoles    auth.RoleMap // the roles the bolha.us sign-in lets in (AJUDA_ROLES)
 	staffMu      sync.Mutex
-	staffSynced  time.Time // last successful sync with bolha.us (start of the process before the first)
+	staffSynced  time.Time // last successful sync with bolha.us, from the database at start (zero: never)
 	staleAlerted bool
 }
 
@@ -74,8 +74,17 @@ func newServer(cfg config, tmpl *template.Template, st *store) (*server, error) 
 		events:          make(chan hookEvent, 500),
 		lookup:          lookup.New(cfg.lookups, client, "ajuda/"+version+" (+https://gitlab.gutocarvalho.net/open/bolha/ajuda)"),
 		teamRoles:       teamRoleMap(cfg.auth),
-		staffSynced:     time.Now(),
 	}
+	// The staleness clock survives restarts: a restart while bolha.us is failing must not make a
+	// stale list fresh. Unknown (first start, database down): zero, so personal tokens wait for
+	// the first good sync, which the jobs loop runs at once.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	if at, err := st.staffSyncedAt(ctx); err != nil {
+		log.Printf("staff: last sync unknown, personal tokens wait for the next one: %v", err)
+	} else {
+		s.staffSynced = at
+	}
+	cancel()
 	if cfg.dmToken != "" {
 		s.dm = &dmer{instance: cfg.instance, token: cfg.dmToken, client: client}
 	}

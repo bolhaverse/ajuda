@@ -54,6 +54,13 @@ CREATE INDEX audit_at ON audit (at);
 `}, {Name: "ajuda-2", SQL: `
 -- where a change came from: api:<token id> for the API, empty for the panel and the jobs
 ALTER TABLE audit ADD COLUMN via text NOT NULL DEFAULT '';
+`}, {Name: "ajuda-3", SQL: `
+-- when the team list last synced with bolha.us (staff.go staleAfter): kept here so a restart
+-- doesn't restart the clock
+CREATE TABLE sync_state (
+  name text PRIMARY KEY,
+  at   timestamptz NOT NULL
+);
 `}}
 
 type store struct{ db *sql.DB }
@@ -189,6 +196,10 @@ func (s *store) syncStaff(ctx context.Context, team []member) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE staff SET active=false`); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO sync_state (name, at) VALUES ('staff', now())
+	  ON CONFLICT (name) DO UPDATE SET at=EXCLUDED.at`); err != nil {
+		return err
+	}
 	for _, m := range team {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO staff (acct, name, role, email, active, updated_at)
 		  VALUES ($1,$2,$3,$4,true,now())
@@ -198,6 +209,16 @@ func (s *store) syncStaff(ctx context.Context, team []member) error {
 		}
 	}
 	return tx.Commit()
+}
+
+// staffSyncedAt is when the team list last synced (zero if never).
+func (s *store) staffSyncedAt(ctx context.Context) (time.Time, error) {
+	var at time.Time
+	err := s.db.QueryRowContext(ctx, `SELECT at FROM sync_state WHERE name='staff'`).Scan(&at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, nil
+	}
+	return at, err
 }
 
 // syncOne adds one member who signed in without being in the directory yet; an existing row

@@ -454,6 +454,7 @@ func newHarnessWith(t *testing.T, change func(*config)) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.setStaffSynced(time.Now()) // the jobs loop doesn't run here: the list counts as fresh
 	s.dir.client = http.DefaultClient
 	s.dm.client = http.DefaultClient
 	mux.Handle("/", s.routes())

@@ -32,8 +32,10 @@ read-only unless the app sets `AllowWrite` and says why in a decision: this one.
 - **Staleness** (1.4.0): if no sync has worked for 2 hours (bolha.us or the lookup token down),
   personal tokens answer 503 until one works, and the team is alerted once. The panel does not
   stop: it caps the session's role by the same list, sessions last 4 hours, and locking the team
-  out while bolha.us is down would hurt more than it protects. The clock starts at the process's
-  start, so a restart while bolha.us is down gives the last list 2 more hours.
+  out while bolha.us is down would hurt more than it protects. The time of the last good sync is
+  kept in the database (`sync_state`), so a restart doesn't reset the clock; when it is unknown
+  (first start, database down at start) personal tokens wait for the first good sync, which runs
+  as the process starts.
 - **Owners** (1.4.0): only a token without an owner is a service token. An owner that isn't a
   `mastodon:<acct>` of the bolha.us sign-in is refused (403), never taken for a service token;
   likewise the panel takes only sessions from that sign-in (provider id `mastodon`), so another
