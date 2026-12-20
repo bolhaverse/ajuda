@@ -2,6 +2,12 @@
 
 All notable changes to ajuda. Versions follow [SemVer](https://semver.org/).
 
+## 1.3.0 — 2026-12-20
+
+- **Personal API tokens.** Signed in, a member of the team makes, lists and revokes their own tokens on `/api-docs` (1, 7 or 30 days). A personal token acts as them: the boxes their role sees, their name in FreeScout and in the conversation's log; it stops working when they leave the team list (decision 0005). Service tokens (`ajuda token add`) are as before.
+- **The API page is `/api-docs`**, in the look every app shares, built from the same contract the tests check: the docs are always there, signed in or not. The menu shows it to the team; `/equipe/api` redirects to it.
+- `GET /api/v1/me` says who the token acts as (`kind`, `acct`, `role`).
+
 ## 1.2.0 — 2026-12-20
 
 - A JSON API at `/api/v1`, on the same standard as the other apps (contract at `/api/v1/openapi.json`): the queue, one conversation with its messages, form data and log, and notes, replies and status changes. It takes tokens only, no user and password: `ajuda token add <name>` on the server. A token reads the general box; the council and founder boxes need their own scope, and so do changes, which the log records under the token's name.

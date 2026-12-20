@@ -29,7 +29,7 @@ docker build --build-arg BUILD=local -t ajuda:local .
 | `freescout.go` | the FreeScout API client (conversations, threads, users) |
 | `policy.go` | boxes and roles: who sees, takes over and moves (decision 0003) |
 | `panel.go` | the team's pages and actions; text/HTML conversion |
-| `api.go`, `openapi.yaml` | the JSON API (decision 0004): tokens only, boxes by scope |
+| `api.go`, `openapi.yaml` | the JSON API (decisions 0004, 0005): tokens only; service tokens by scope, personal ones as their member; `/api-docs` |
 | `import.go` | `-import-v0`: the 0.x form's requests into FreeScout, once |
 | `staff.go` | the team list from bolha.us (admin API), each member's FreeScout user, the narrow FreeScout DB grant |
 | `hooks.go` | FreeScout webhooks (signature, audience) and team notices |
@@ -69,8 +69,10 @@ docker build --build-arg BUILD=local -t ajuda:local .
    the logs.
 10. **The API and its contract change together** (`TestAPISpecMatchesRoutes`); every API route
     is behind a token (`RequireBearer` or `RequireScope`), every route with an id goes through
-    `apiLoad` (boxes by scope, 404 otherwise) and every write through `apiWrite` (audited as
-    `token:<name>`). No session ever reaches the API (`TestAPIAccessAndWrites`).
+    `apiLoad` (boxes by the token's actor, 404 otherwise) and every write through `apiWrite`
+    (audited as the member, or `token:<name>`). A personal token acts as its owner on the team
+    list, never beyond their role (decision 0005). No session ever reaches the API
+    (`TestAPIAccessAndWrites`, `TestPersonalTokens`).
 11. **Retention**: whatever ajuda stores about a request goes when the conversation goes
     (`forgetConversation`); a new table must join that.
 

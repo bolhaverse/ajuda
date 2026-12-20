@@ -1,12 +1,15 @@
 package main
 
 // The JSON API (goweb docs/api-standard.md): /api/v1, the contract at /api/v1/openapi.json,
-// tokens only (no sign-in, no session: "ajuda token add <name>" on the command line, kept
-// hashed in AJUDA_DATA_DIR/tokens.json). The panel and the API share FreeScout and ajuda's
-// table; the API acts in FreeScout as the system user and every change it makes goes to the
-// audit log as "token:<name>".
+// tokens only, never a session; all kept hashed in AJUDA_DATA_DIR/tokens.json. Two kinds:
 //
-// Scopes:
+//   - personal: made by a team member on /api-docs (goweb WebTokens, Owner = their sign-in). It
+//     acts as them: the boxes their role on the team list sees (refreshed every 30 minutes),
+//     their FreeScout user, their name in the log; off the team list, it stops working.
+//   - service: "ajuda token add <name>" on the server, for a script or another app. It acts in
+//     FreeScout as the system user and goes to the log as "token:<name>".
+//
+// Scopes of a service token:
 //   - read (a token made without scopes has it): the general box, its conversations and
 //     their messages, form data and log;
 //   - boxes:all: the council and founder boxes too (complaints about the team): only for a
@@ -22,9 +25,11 @@ import (
 	"net/http"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"gitlab.gutocarvalho.net/open/gcn/goweb/api"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/apidocs"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
 )
 
@@ -36,12 +41,76 @@ const (
 	scopeWrite    = "conversations:write"
 )
 
+// apiActor is who a token acts as, worked out on each request.
+type apiActor struct {
+	Kind   string // person | service
+	Acct   string // in the log: the member, or token:<name>
+	Role   string // person: their current role
+	Boxes  []box
+	fsAcct string // whose FreeScout user makes the changes
+	fsName string
+}
+
+type actorKey struct{}
+
+// actorFor: a personal token acts as its member while they are on the team list, with the boxes
+// of their current role; ok is false when they are not (any more).
+func (s *server) actorFor(ctx context.Context, tok auth.Token) (apiActor, bool) {
+	if acct, ok := ownerAcct(tok.Owner); ok {
+		row, err := s.store.staff(ctx, acct)
+		if err != nil || row == nil || !row.Active || row.Role == "" {
+			return apiActor{}, false
+		}
+		return apiActor{Kind: "person", Acct: row.Acct, Role: row.Role, Boxes: s.policy.visibleBoxes(row.Role),
+			fsAcct: row.Acct, fsName: row.Name}, true
+	}
+	a := apiActor{Kind: "service", Acct: "token:" + tok.Name, fsAcct: systemAcct, fsName: "ajuda.bolha.us"}
+	if s.tokens.Has(tok, scopeAllBoxes) {
+		for _, b := range boxes {
+			if s.policy.mailboxes[b] > 0 {
+				a.Boxes = append(a.Boxes, b)
+			}
+		}
+	} else {
+		a.Boxes = []box{boxGeneral}
+	}
+	return a, true
+}
+
+// withActor puts the token's actor in the request, or refuses a personal token whose member
+// left the team.
+func (s *server) withActor(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		tok, _ := auth.TokenFrom(r)
+		a, ok := s.actorFor(r.Context(), tok)
+		if !ok {
+			api.Error(w, http.StatusForbidden, api.CodeForbidden, "the token's owner is not on the team list")
+			return
+		}
+		next(w, r.WithContext(context.WithValue(r.Context(), actorKey{}, a)))
+	}
+}
+
+// ownerAcct is the team account of a personal token's owner (User.Key() is "source:id"; the
+// team list is keyed by the id of the bolha.us sign-in, source "mastodon").
+func ownerAcct(owner string) (string, bool) {
+	if owner == "" {
+		return "", false
+	}
+	src, id, ok := strings.Cut(owner, ":")
+	return id, ok && src == "mastodon" && id != "" // the team list is bolha.us accounts only
+}
+
+func actorOf(r *http.Request) apiActor { a, _ := r.Context().Value(actorKey{}).(apiActor); return a }
+
 func (s *server) apiRoutes(mux *http.ServeMux) (*api.Router, error) {
 	event := func(_ *http.Request, e auth.Event) {
 		log.Printf("api %s %s %s", e.Kind, e.Account, e.Detail)
 	}
-	read := func(h http.HandlerFunc) http.Handler { return auth.RequireBearer(s.tokens, event, h) }
-	write := func(h http.HandlerFunc) http.Handler { return s.auth.RequireScope(s.tokens, scopeWrite, h) }
+	read := func(h http.HandlerFunc) http.Handler { return auth.RequireBearer(s.tokens, event, s.withActor(h)) }
+	write := func(h http.HandlerFunc) http.Handler {
+		return s.auth.RequireScope(s.tokens, scopeWrite, s.withActor(h))
+	}
 	// unknown paths under /api/ answer JSON, behind the token as well: probing needs one
 	r := api.NewRouter(mux, func(h http.Handler) http.Handler { return auth.RequireBearer(s.tokens, event, h) })
 	if err := r.ServeSpec(openapiDoc); err != nil {
@@ -57,16 +126,8 @@ func (s *server) apiRoutes(mux *http.ServeMux) (*api.Router, error) {
 	return r, nil
 }
 
-// apiBoxes: the boxes a token may see.
-func (s *server) apiBoxes(tok auth.Token) []box {
-	if s.tokens.Has(tok, scopeAllBoxes) {
-		return boxes
-	}
-	return []box{boxGeneral}
-}
-
-func (s *server) apiCanSee(tok auth.Token, b box) bool {
-	for _, x := range s.apiBoxes(tok) {
+func (s *server) apiCanSee(a apiActor, b box) bool {
+	for _, x := range a.Boxes {
 		if x == b && s.policy.mailboxes[b] != 0 {
 			return true
 		}
@@ -102,6 +163,9 @@ func (s *server) apiHealth(w http.ResponseWriter, r *http.Request) {
 
 type apiMeOut struct {
 	Version string   `json:"version"`
+	Kind    string   `json:"kind"` // person | service
+	Acct    string   `json:"acct"` // as it shows in the log
+	Role    string   `json:"role"` // person: their current role
 	Token   string   `json:"token"`
 	ID      string   `json:"id"`
 	Scopes  []string `json:"scopes"`
@@ -111,14 +175,15 @@ type apiMeOut struct {
 
 func (s *server) apiMe(w http.ResponseWriter, r *http.Request) {
 	tok, _ := auth.TokenFrom(r)
+	a := actorOf(r)
 	var scopes []string
 	for _, sc := range []string{auth.ScopeRead, scopeAllBoxes, scopeWrite} {
 		if s.tokens.Has(tok, sc) {
 			scopes = append(scopes, sc)
 		}
 	}
-	api.JSON(w, http.StatusOK, apiMeOut{Version: version, Token: tok.Name, ID: tok.ID, Scopes: scopes,
-		Boxes: s.apiBoxes(tok), Expires: api.Time(tok.Expires)})
+	api.JSON(w, http.StatusOK, apiMeOut{Version: version, Kind: a.Kind, Acct: a.Acct, Role: a.Role, Token: tok.Name, ID: tok.ID, Scopes: scopes,
+		Boxes: a.Boxes, Expires: api.Time(tok.Expires)})
 }
 
 type apiPerson struct {
@@ -154,7 +219,7 @@ type apiListOut struct {
 const apiListMax = 2000
 
 func (s *server) apiList(w http.ResponseWriter, r *http.Request) {
-	tok, _ := auth.TokenFrom(r)
+	a := actorOf(r)
 	pg, err := api.ParsePage(r)
 	if err != nil {
 		api.Error(w, http.StatusBadRequest, api.CodeBadParameter, err.Error())
@@ -165,7 +230,7 @@ func (s *server) apiList(w http.ResponseWriter, r *http.Request) {
 	if b == "" {
 		b = boxGeneral
 	}
-	if !s.apiCanSee(tok, b) {
+	if !s.apiCanSee(a, b) {
 		api.Error(w, http.StatusBadRequest, api.CodeBadParameter, "box: one of the boxes in /api/v1/me")
 		return
 	}
@@ -255,7 +320,7 @@ type apiConvOut struct {
 // apiLoad loads a conversation the token may see; otherwise it answers 404, as if it did not
 // exist.
 func (s *server) apiLoad(ctx context.Context, w http.ResponseWriter, r *http.Request) (*fsConversation, box, bool) {
-	tok, _ := auth.TokenFrom(r)
+	a := actorOf(r)
 	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || id <= 0 {
 		api.Error(w, http.StatusNotFound, api.CodeNotFound, "no such conversation")
@@ -272,7 +337,7 @@ func (s *server) apiLoad(ctx context.Context, w http.ResponseWriter, r *http.Req
 		return nil, "", false
 	}
 	b, ok := s.policy.boxOf(c.MailboxID)
-	if !ok || !s.apiCanSee(tok, b) || c.State == "deleted" {
+	if !ok || !s.apiCanSee(a, b) || c.State == "deleted" {
 		api.Error(w, http.StatusNotFound, api.CodeNotFound, "no such conversation")
 		return nil, "", false
 	}
@@ -320,11 +385,11 @@ type apiDone struct {
 	Status       string `json:"status,omitempty"`
 }
 
-// apiWrite reads the JSON body, loads the conversation and runs one change as the system user,
-// recorded as the token.
+// apiWrite reads the JSON body, loads the conversation and runs one change as the token's actor
+// (the member, or the system user for a service token), recorded in the log under their name.
 func (s *server) apiWrite(w http.ResponseWriter, r *http.Request, body any, check func() []api.FieldError,
 	do func(ctx context.Context, c *fsConversation, sys int) (action, detail string, err error)) {
-	tok, _ := auth.TokenFrom(r)
+	a := actorOf(r)
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(body); err != nil {
@@ -341,19 +406,19 @@ func (s *server) apiWrite(w http.ResponseWriter, r *http.Request, body any, chec
 	if !ok {
 		return
 	}
-	sys, err := s.ensureFSUser(ctx, systemAcct, "ajuda.bolha.us")
+	sys, err := s.ensureFSUser(ctx, a.fsAcct, a.fsName)
 	if err != nil {
-		log.Printf("api: system user: %v", err)
+		log.Printf("api: FreeScout user of %s: %v", a.Acct, err)
 		api.Error(w, http.StatusServiceUnavailable, api.CodeUnavailable, "FreeScout did not answer")
 		return
 	}
 	action, detail, err := do(ctx, c, sys)
 	if err != nil {
-		log.Printf("api: %s on %d by token:%s: %v", action, c.ID, tok.Name, err)
+		log.Printf("api: %s on %d by %s: %v", action, c.ID, a.Acct, err)
 		api.Error(w, http.StatusServiceUnavailable, api.CodeUnavailable, "FreeScout did not answer")
 		return
 	}
-	if err := s.store.audit(ctx, "token:"+tok.Name, c.ID, action, detail); err != nil {
+	if err := s.store.audit(ctx, a.Acct, c.ID, action, detail); err != nil {
 		log.Printf("api: audit: %v", err)
 	}
 	api.JSON(w, http.StatusOK, apiDone{Version: version, Conversation: c.ID, Action: action, Status: map[bool]string{true: detail}[action != "note"]})
@@ -395,6 +460,12 @@ func (s *server) apiReply(w http.ResponseWriter, r *http.Request) {
 		}
 		return f
 	}, func(ctx context.Context, c *fsConversation, sys int) (string, string, error) {
+		// a member who answers holds it, if nobody did (as on the panel)
+		if actorOf(r).Kind == "person" && c.Assignee == nil {
+			if err := s.fs.update(ctx, c.ID, sys, "", sys, 0); err != nil {
+				return "reply", "", err
+			}
+		}
 		if err := s.fs.reply(ctx, c.ID, sys, text, in.Status); err != nil {
 			return "reply", "", err
 		}
@@ -423,3 +494,52 @@ func (s *server) apiStatus(w http.ResponseWriter, r *http.Request) {
 func newTokens(dataDir string) *auth.Tokens {
 	return &auth.Tokens{Path: filepath.Join(dataDir, "tokens.json"), Prefix: "ajuda"}
 }
+
+// webTokens: who makes personal tokens on /api-docs and with what. Only someone on the team
+// list with a role; read always, conversations:write when they tick it (decision 0005: a
+// personal token acts as its member, who writes on the panel anyway).
+func (s *server) webTokens() *auth.WebTokens {
+	return &auth.WebTokens{
+		Tokens:     s.tokens,
+		AllowWrite: true,
+		Allow: func(r *http.Request, _ auth.User) bool {
+			_, role := s.member(r)
+			return role != ""
+		},
+		Choices: func(r *http.Request, _ auth.User) ([]auth.ScopeChoice, error) {
+			t := translations[s.language(discardWriter{}, r)]
+			return []auth.ScopeChoice{{Scope: scopeWrite, Label: t["api_choice_write"], Note: t["api_choice_write_note"]}}, nil
+		},
+	}
+}
+
+// handleAPIDocs is the API page (goweb apidocs, the same in every app), built from the
+// embedded contract. GET shows; POST (behind CSRF) makes or revokes one of the person's tokens.
+func (s *server) handleAPIDocs(w http.ResponseWriter, r *http.Request) {
+	p := s.newPage(w, r)
+	p.Path = "/api-docs"
+	t := p.T
+	o := apidocs.Options{App: "ajuda", Kicker: t["kicker"], Lede: t["api_lede"], Warn: t["api_warn"],
+		Rule: t["api_rule"], BaseURL: s.cfg.baseURL, Lang: p.Lang,
+		Scopes: []apidocs.Def{{Name: auth.ScopeRead, What: t["api_scope_read"]}, {Name: scopeAllBoxes, What: t["api_scope_boxes"]},
+			{Name: scopeWrite, What: t["api_scope_write"]}},
+		Examples: []apidocs.Example{
+			{Title: t["api_ex_list"], Code: "TOKEN=ajuda_…   # " + t["api_from_vault"] + "\nAPI=" + s.cfg.baseURL + "/api/v1\ncurl -s -H \"Authorization: Bearer $TOKEN\" \"$API/conversations?status=open\""},
+			{Title: t["api_ex_reply"], Code: "curl -s -X POST -H \"Authorization: Bearer $TOKEN\" -H \"Content-Type: application/json\" \\\n  -d '{\"text\": \"" + t["api_ex_reply_text"] + "\", \"status\": \"pending\"}' $API/conversations/ID/replies"},
+		}}
+	ap, err := apidocs.New(w, r, s.auth, s.web, openapiDoc, o)
+	if err != nil {
+		log.Printf("api-docs: %v", err)
+		s.renderError(w, r, http.StatusInternalServerError)
+		return
+	}
+	p.APIPage = ap
+	s.render(w, http.StatusOK, "apidocs_page.html", p)
+}
+
+// discardWriter lets language() run where there is no response to set its cookie on.
+type discardWriter struct{}
+
+func (discardWriter) Header() http.Header         { return http.Header{} }
+func (discardWriter) Write(b []byte) (int, error) { return len(b), nil }
+func (discardWriter) WriteHeader(int)             {}

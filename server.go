@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/apidocs"
 	"html/template"
 	"io/fs"
 	"log"
@@ -34,7 +35,8 @@ type server struct {
 	dm     *dmer
 	mm     *mattermost
 	lookup *lookup.Client
-	tokens *auth.Tokens // API tokens (api.go), AJUDA_DATA_DIR/tokens.json
+	tokens *auth.Tokens    // API tokens (api.go), AJUDA_DATA_DIR/tokens.json
+	web    *auth.WebTokens // personal tokens on /api-docs (decision 0005)
 
 	perIP       *limiter // accepted form requests per IP per hour
 	global      *limiter // accepted form requests per hour, everyone
@@ -98,6 +100,7 @@ func newServer(cfg config, tmpl *template.Template, st *store) (*server, error) 
 		return nil, err
 	}
 	s.tokens = newTokens(cfg.dataDir)
+	s.web = s.webTokens()
 	s.tokens.TrustedProxies = cfg.proxies
 	return s, nil
 }
@@ -148,7 +151,12 @@ func (s *server) routes() http.Handler {
 	}
 	mux.Handle("GET /equipe", team(s.handleQueue))
 	mux.Handle("GET /equipe/preferencias", team(s.handlePrefs))
-	mux.Handle("GET /equipe/api", team(s.handleAPIPage))
+	// the API page: public (it holds no data, so someone with a token reads the docs again);
+	// signed in on the team, it also makes and revokes the person's own tokens
+	mux.HandleFunc("GET /api-docs", s.handleAPIDocs)
+	mux.Handle("POST /api-docs", s.auth.CSRF(http.HandlerFunc(s.handleAPIDocs)))
+	apidocs.Register(mux)
+	mux.Handle("GET /equipe/api", http.RedirectHandler("/api-docs", http.StatusMovedPermanently))
 	mux.Handle("POST /equipe/preferencias", act(s.handlePrefsSave))
 	mux.Handle("POST /equipe/retidos", act(s.handleReleaseHeld))
 	mux.Handle("GET /c/{id}", team(s.handleConv))
@@ -227,6 +235,8 @@ type page struct {
 	Role   string
 	CSRF   template.HTML
 	Notice string
+
+	APIPage apidocs.Page // /api-docs
 
 	// form
 	Cats   []category

@@ -64,8 +64,14 @@ conversation in a box someone can't see answers 404, and no notice about it reac
 
 A JSON API for scripts and agents, on goweb's API standard
 ([decision 0004](docs/decisions/0004-api-tokens.md)); the contract is at
-[`/api/v1/openapi.json`](openapi.yaml) and the team's panel documents it on its API page.
-Tokens only, no sign-in: make one on the server and send it as `Authorization: Bearer`.
+[`/api/v1/openapi.json`](openapi.yaml) and `/api-docs` documents it for people, always,
+signed in or not. Tokens only, sent as `Authorization: Bearer`; no session reaches the API.
+
+- **Personal** ([decision 0005](docs/decisions/0005-personal-tokens.md)): signed in on the
+  team, make, list and revoke your own on `/api-docs` (1, 7 or 30 days; read, plus
+  `conversations:write` if you tick it). It acts as you: your role's boxes, your name in
+  FreeScout and in the log; leaving the team ends it.
+- **Service**: made on the server, one per consumer, acting as the system user:
 
 ```sh
 docker exec ajuda /ajuda token add claude --days 90 --scope read --scope conversations:write

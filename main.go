@@ -11,6 +11,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/apidocs"
 	"html/template"
 	"log"
 	"net"
@@ -301,7 +302,7 @@ func main() {
 }
 
 func parseTemplates() (*template.Template, error) {
-	return template.New("").Funcs(template.FuncMap{
+	t, err := template.New("").Funcs(template.FuncMap{
 		"t": func(m map[string]string, k string) string { return m[k] },
 		// dict passes several values to a sub-template: dict "T" $T "V" $v.
 		"dict": func(kv ...any) map[string]any {
@@ -334,7 +335,11 @@ func parseTemplates() (*template.Template, error) {
 			}
 			return fmt.Sprintf(m["ago_d"], int(d.Hours()/24))
 		},
-	}).ParseFS(templateFS, "templates/*.html")
+	}).Funcs(apidocs.Funcs).ParseFS(templateFS, "templates/*.html")
+	if err != nil {
+		return nil, err
+	}
+	return t.Parse(apidocs.Template) // the API page shared by every app (goweb apidocs)
 }
 
 var saoPaulo = func() *time.Location {

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -153,20 +155,50 @@ func TestAPIAccessAndWrites(t *testing.T) {
 	}
 }
 
-// The API page is for the team only, and the menu links it only there.
-func TestAPIPageTeamOnly(t *testing.T) {
+// /api-docs is public (docs only); the menu shows it to the team; on the team, the page makes
+// personal tokens (read, plus conversations:write when ticked) that act as the member.
+func TestAPIDocsPage(t *testing.T) {
 	h := newHarness(t)
 	anon := h.client("", "")
-	if code, _ := h.do(anon, "GET", "/equipe/api", nil); code == 200 {
-		t.Fatal("API page open to anyone")
+	code, body := h.do(anon, "GET", "/api-docs", nil)
+	if code != 200 || !strings.Contains(body, "/conversations") || strings.Contains(body, `name="action" value="create"`) {
+		t.Fatalf("public API page: %d", code)
 	}
-	if _, body := h.do(anon, "GET", "/", nil); strings.Contains(body, `href="/equipe/api"`) {
+	if _, body := h.do(anon, "GET", "/", nil); strings.Contains(body, `href="/api-docs"`) {
 		t.Fatal("public page links the API page")
 	}
+	if code, _ := h.do(anon, "GET", "/equipe/api", nil); code != 301 {
+		t.Errorf("old address: %d", code)
+	}
+	if code, _ := h.do(anon, "POST", "/api-docs", url.Values{"action": {"create"}, "name": {"x"}, "days": {"7"}}); code == 200 {
+		if n, _ := h.s.tokens.List(); len(n) > 0 {
+			t.Fatal("anonymous made a token")
+		}
+	}
 	ana := h.client("ana", "Protetores")
-	code, body := h.do(ana, "GET", "/equipe/api", nil)
-	if code != 200 || !strings.Contains(body, "/api/v1/openapi.json") || !strings.Contains(body, `href="/equipe/api" aria-current="page"`) {
-		t.Fatalf("API page: %d", code)
+	code, body = h.do(ana, "GET", "/api-docs", nil)
+	if code != 200 || !strings.Contains(body, `href="/api-docs" aria-current="page"`) || !strings.Contains(body, `value="conversations:write"`) {
+		t.Fatalf("team API page: %d", code)
+	}
+	code, body = h.do(ana, "POST", "/api-docs", url.Values{"action": {"create"}, "name": {"leitura"}, "days": {"7"}})
+	tok := regexp.MustCompile(`ajuda_[0-9a-f]{16}_[A-Za-z0-9_-]+`).FindString(body)
+	if code != 200 || tok == "" {
+		t.Fatalf("make a token: %d", code)
+	}
+	if code, out := h.apiCall(tok, "GET", "/api/v1/me", ""); code != 200 || out["kind"] != "person" || out["acct"] != "ana" {
+		t.Fatalf("personal token: %d %v", code, out)
+	}
+	gen := h.fs.add(mbGeneral, "ajuda geral")
+	if code, _ := h.apiCall(tok, "POST", "/api/v1/conversations/"+strconv.Itoa(gen)+"/notes", `{"text":"x"}`); code != 403 {
+		t.Errorf("read-only personal token wrote: %d", code)
+	}
+	_, body = h.do(ana, "POST", "/api-docs", url.Values{"action": {"create"}, "name": {"bot"}, "days": {"30"}, "scope": {scopeWrite}})
+	w := regexp.MustCompile(`ajuda_[0-9a-f]{16}_[A-Za-z0-9_-]+`).FindString(body)
+	if code, out := h.apiCall(w, "POST", "/api/v1/conversations/"+strconv.Itoa(gen)+"/notes", `{"text":"x"}`); code != 200 {
+		t.Errorf("write token: %d %v", code, out)
+	}
+	if _, body = h.do(ana, "POST", "/api-docs", url.Values{"action": {"create"}, "name": {"all"}, "days": {"7"}, "scope": {scopeAllBoxes}}); regexp.MustCompile(`ajuda_[0-9a-f]{16}_`).MatchString(body) {
+		t.Error("a personal token got boxes:all")
 	}
 }
 
@@ -179,4 +211,56 @@ func (s *server) apiRoutesForSpec() (*api.Router, error) {
 		s.auth = &auth.Auth{}
 	}
 	return s.apiRoutes(http.NewServeMux())
+}
+
+// A personal token (made on /api-docs, Owner = the sign-in) acts as its member: the boxes of
+// their current role, their FreeScout user and name in the log; demoted it sees less, removed
+// it answers 403 (decision 0005).
+func TestPersonalTokens(t *testing.T) {
+	h := newHarness(t)
+	gen := h.fs.add(mbGeneral, "ajuda geral")
+	council := h.fs.add(mbCouncil, "sobre a equipe")
+	h.staff("bia", "Sábios", "")
+	tok, _, err := h.s.tokens.CreateOwned("mastodon:bia", auth.Viewer, "script da bia", 7, []string{"read", scopeWrite})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, out := h.apiCall(tok, "GET", "/api/v1/me", "")
+	if code != 200 || out["kind"] != "person" || out["acct"] != "bia" || out["role"] != "Sábios" || len(out["boxes"].([]any)) < 2 {
+		t.Fatalf("me: %d %v", code, out)
+	}
+	if code, _ := h.apiCall(tok, "GET", "/api/v1/conversations/"+strconv.Itoa(council), ""); code != 200 {
+		t.Fatalf("Sábia reads the council box: %d", code)
+	}
+	path := "/api/v1/conversations/" + strconv.Itoa(gen)
+	if code, out := h.apiCall(tok, "POST", path+"/replies", `{"text":"oi, já resolvemos"}`); code != 200 {
+		t.Fatalf("reply: %d %v", code, out)
+	}
+	var acct string
+	h.db.QueryRow(`SELECT acct FROM audit WHERE conv_id=$1 ORDER BY id DESC LIMIT 1`, gen).Scan(&acct)
+	if acct != "bia" {
+		t.Errorf("logged as %q, want bia", acct)
+	}
+	if c := h.fs.get(strconv.Itoa(gen)); c.Assignee == nil || c.Assignee.ID != h.fsUserOf("bia") {
+		t.Errorf("reply by a member takes a free conversation: %+v, bia %d", c.Assignee, h.fsUserOf("bia"))
+	}
+
+	h.staff("bia", "Protetores", "") // demoted: the council box closes for the token too
+	if code, _ := h.apiCall(tok, "GET", "/api/v1/conversations/"+strconv.Itoa(council), ""); code != 404 {
+		t.Errorf("demoted token still reads the council box: %d", code)
+	}
+	if code, _ := h.apiCall(tok, "GET", "/api/v1/conversations?box=council", ""); code != 400 {
+		t.Errorf("demoted token lists the council box: %d", code)
+	}
+	h.db.Exec(`UPDATE staff SET active=false WHERE acct='bia'`) // off the team list
+	for _, c := range []struct{ m, p, b string }{{"GET", "/api/v1/me", ""}, {"GET", path, ""}, {"POST", path + "/notes", `{"text":"x"}`}} {
+		if code, out := h.apiCall(tok, c.m, c.p, c.b); code != 403 || out["error"] != "forbidden" {
+			t.Errorf("removed member, %s %s: %d %v", c.m, c.p, code, out)
+		}
+	}
+	// someone never on the team
+	other, _, _ := h.s.tokens.CreateOwned("mastodon:zé", auth.Viewer, "zé", 1, []string{"read"})
+	if code, _ := h.apiCall(other, "GET", "/api/v1/me", ""); code != 403 {
+		t.Errorf("owner not on the team: %d", code)
+	}
 }
