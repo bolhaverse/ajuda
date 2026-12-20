@@ -38,14 +38,15 @@ const (
 // ---- fake FreeScout -----------------------------------------------------------
 
 type fakeFS struct {
-	mu      sync.Mutex
-	down    bool
-	nextID  int
-	convs   map[int]*fsConversation
-	users   map[int]*fsUser
-	db      *sql.DB // users/subscriptions tables, like FreeScout's own
-	creates int
-	refuse  string // a request id (in the subject) answered 422
+	mu       sync.Mutex
+	down     bool
+	nextID   int
+	convs    map[int]*fsConversation
+	users    map[int]*fsUser
+	db       *sql.DB // users/subscriptions tables, like FreeScout's own
+	creates  int
+	imported int
+	refuse   string // a request id (in the subject) answered 422
 }
 
 func newFakeFS(t *testing.T, db *sql.DB) (*fakeFS, *httptest.Server) {
@@ -70,8 +71,11 @@ func newFakeFS(t *testing.T, db *sql.DB) (*fakeFS, *httptest.Server) {
 			return
 		}
 		var in struct {
-			MailboxID int    `json:"mailboxId"`
-			Subject   string `json:"subject"`
+			MailboxID int       `json:"mailboxId"`
+			Subject   string    `json:"subject"`
+			Status    string    `json:"status"`
+			Imported  bool      `json:"imported"`
+			CreatedAt time.Time `json:"createdAt"`
 			Customer  struct {
 				Email     string `json:"email"`
 				FirstName string `json:"firstName"`
@@ -91,8 +95,15 @@ func newFakeFS(t *testing.T, db *sql.DB) (*fakeFS, *httptest.Server) {
 		id := f.nextID
 		f.nextID++
 		f.creates++
-		c := &fsConversation{ID: id, Number: id, Status: statusActive, State: "published", Subject: in.Subject,
-			MailboxID: in.MailboxID, CreatedAt: time.Now(), UpdatedAt: time.Now(),
+		if in.Status == "" {
+			in.Status = statusActive
+		}
+		if in.CreatedAt.IsZero() {
+			in.CreatedAt = time.Now()
+		}
+		f.imported += map[bool]int{true: 1}[in.Imported]
+		c := &fsConversation{ID: id, Number: id, Status: in.Status, State: "published", Subject: in.Subject,
+			MailboxID: in.MailboxID, CreatedAt: in.CreatedAt, UpdatedAt: time.Now(),
 			Customer: &fsPerson{ID: 1, Type: "customer", FirstName: in.Customer.FirstName, LastName: in.Customer.LastName, Email: in.Customer.Email}}
 		c.Waiting.LatestReplyFrom = "customer"
 		for _, th := range in.Threads {

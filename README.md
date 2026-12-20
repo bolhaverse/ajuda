@@ -78,6 +78,10 @@ The image is `registry.gutocarvalho.net/images/ajuda:X.Y.Z-BUILD` (distroless, n
 read-only); `/data` holds the spool. The bolhaverse's install on kuma is
 `infra-config/ajuda/setup.sh`.
 
+Coming from the 0.x form: `ajuda -import-v0 /data/requests.jsonl` (inside the container, with
+the same variables) brings its requests in once, closed, with their dates, and FreeScout writes to
+nobody. Running it again skips what is already there.
+
 ## Architecture
 
 ```

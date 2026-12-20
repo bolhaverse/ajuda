@@ -127,6 +127,9 @@ func (s *server) handleEvent(ctx context.Context, e hookEvent) {
 	var subj, text string
 	switch e.Event {
 	case "convo.created":
+		if e.Conv.Status == statusClosed {
+			return // born closed: a request brought from the 0.x form, nobody needs to act
+		}
 		who = s.audience(ctx, b, 0)
 		subj = fmt.Sprintf("Novo pedido #%d: %s", e.Conv.Number, e.Conv.Subject)
 		text = fmt.Sprintf("Chegou um pedido novo na caixa %s.\n\n%s\n\n%s", boxLabelPT(b), e.Conv.Subject, link)

@@ -234,6 +234,7 @@ func healthcheck() int {
 
 func main() {
 	health := flag.Bool("healthcheck", false, "probe the local server and exit (for the container healthcheck)")
+	importV0 := flag.String("import-v0", "", "bring the requests of the 0.x form (its requests.jsonl) into FreeScout, closed, and exit")
 	flag.Parse()
 	if *health {
 		os.Exit(healthcheck())
@@ -253,6 +254,14 @@ func main() {
 	s, err := newServer(cfg, tmpl, st)
 	if err != nil {
 		log.Fatal(err)
+	}
+	if *importV0 != "" {
+		created, skipped, err := s.importV0(context.Background(), *importV0)
+		log.Printf("import-v0: %d created, %d already there", created, skipped)
+		if err != nil {
+			log.Fatal(err)
+		}
+		return
 	}
 	srv := &http.Server{
 		Addr:              cfg.listen,

@@ -175,6 +175,11 @@ type newConversation struct {
 	Name      string
 	Email     string
 	Text      string
+	// for requests brought from the 0.x form (import.go): FreeScout sends no e-mail and no
+	// notification for an imported conversation, which keeps its old date and status
+	Imported  bool
+	Status    string    // statusActive when empty
+	CreatedAt time.Time // now when zero
 }
 
 // createConversation opens a conversation as if the person had written to the mailbox, and
@@ -185,12 +190,27 @@ func (f *freescout) createConversation(ctx context.Context, n newConversation) (
 		"type": "customer", "text": textToHTML(n.Text),
 		"customer": map[string]any{"email": n.Email},
 	}}
+	status := n.Status
+	if status == "" {
+		status = statusActive
+	}
 	// The note with what only the team sees (IP, contacts) is not stored in FreeScout: it lives in
 	// ajuda's own table (store.go), so the 1-year retention covers it in one place.
 	in := map[string]any{
-		"type": "email", "mailboxId": n.MailboxID, "subject": n.Subject, "status": statusActive,
+		"type": "email", "mailboxId": n.MailboxID, "subject": n.Subject, "status": status,
 		"customer": map[string]any{"email": n.Email, "firstName": first, "lastName": last},
 		"threads":  threads,
+	}
+	if n.Imported {
+		in["imported"] = true
+	}
+	if !n.CreatedAt.IsZero() {
+		at := n.CreatedAt.UTC().Format("2006-01-02T15:04:05Z")
+		in["createdAt"] = at
+		threads[0]["createdAt"] = at
+		if n.Imported && status == statusClosed {
+			in["closedAt"] = at // FreeScout reads it only on imported conversations
+		}
 	}
 	req, err := json.Marshal(in)
 	if err != nil {

@@ -2,6 +2,11 @@
 
 All notable changes to ajuda. Versions follow [SemVer](https://semver.org/).
 
+## 1.1.2 — 2026-12-20
+
+- `ajuda -import-v0 <requests.jsonl>` brings the requests of the 0.x form into FreeScout once, at cutover: each one closed, with its original date and its private part (IP, contacts, where it came from), marked imported so FreeScout writes to nobody. Running it again skips what is already there.
+- A conversation that is created already closed tells nobody.
+
 ## 1.1.1 — 2026-12-20
 
 - What is known from outside is one card per line instead of three columns. Each card says it in one line at the top (no breaches, 4 reports, registered 6 years ago, a parked domain), in green, yellow or red, with the details beside it; reputation is a table with the IP and the e-mail side by side.
