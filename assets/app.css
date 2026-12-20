@@ -139,8 +139,8 @@ select{font:inherit;color:var(--text);background:var(--paper);border:1px solid v
 .lk-help{margin:10px 0 0;color:var(--text-faint);font-size:.8rem;line-height:1.45}
 .lk-body .facts{grid-template-columns:max-content minmax(0,1fr) max-content minmax(0,1fr);gap:6px 16px}
 .lk-tab{width:100%;border-collapse:collapse;font-size:.92rem}
-.lk-tab th{text-align:left;font-weight:500;color:var(--text-dim);font-size:.74rem;font-family:var(--mono);text-transform:uppercase;letter-spacing:.06em;padding:0 12px 6px 0;border-bottom:1px solid var(--border)}
-.lk-tab td{padding:7px 12px 7px 0;border-bottom:1px solid color-mix(in srgb,var(--border) 60%,transparent);vertical-align:top}
+.lk-tab th{background:none;text-align:left;font-weight:500;color:var(--text-dim);font-size:.74rem;font-family:var(--mono);text-transform:uppercase;letter-spacing:.06em;padding:0 12px 6px 0;border-bottom:1px solid var(--border)}
+.lk-tab td{padding:7px 12px 7px 0;border-bottom:1px solid color-mix(in srgb,var(--border) 60%,transparent);vertical-align:baseline}
 .lk-tab tr:last-child td{border-bottom:0}
 .lk-tab td:first-child{font-family:var(--mono);font-size:.8rem;color:var(--text-dim);white-space:nowrap}
 .lk-tab .no{color:var(--text-faint)}
