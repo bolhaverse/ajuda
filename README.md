@@ -11,7 +11,7 @@ engine behind it (conversations, the `ajuda@` mailbox, history), never seen by a
 - [Who sees what](#who-sees-what)
 - [Notices](#notices)
 - [API](#api)
-- [Running it](#running-it)
+- [Install](#install)
 - [Architecture](#architecture)
 - [Testing and security](#testing-and-security)
 - [License](#license)
@@ -102,28 +102,174 @@ curl -s -H "Authorization: Bearer $TOKEN" "https://ajuda.bolha.us/api/v1/convers
 A conversation in a box the token can't see answers 404. Changes show in FreeScout as the system
 user and in the log as `token:<name>`.
 
-## Running it
+## Install
 
-Everything comes from `AJUDA_*` variables; [`.env.example`](.env.example) lists them all. It
-needs:
+ajuda runs on any host with Docker. [`docker-compose.yml`](docker-compose.yml) brings
+everything it needs: ajuda, PostgreSQL and [FreeScout](https://freescout.net), which holds the
+conversations and the help mailboxes. Set aside an hour. Steps 2 and 3 happen in the Mastodon and
+FreeScout web interfaces.
 
-- PostgreSQL for its own tables (migrations run at start);
-- FreeScout with the API & Webhooks module: a system API key, three mailboxes, a webhook to
-  `http://<ajuda>/hooks/freescout` for `convo.created` and `convo.customer.reply.created`, and a database
-  role allowed to `UPDATE users(role)` and `DELETE FROM subscriptions`;
-- a Mastodon app (scope `profile`) for the team's sign-in, a token with `admin:read:accounts` to
-  list the team and their e-mails, and a token with `write:statuses` for the @ajuda account;
-- an SMTP account that is not the `ajuda@` mailbox, for team notices.
+### 1. What you need
 
-Optional: what is known about the requester from outside, on the conversation page while it is open (`AJUDA_IP_INFO`, `AJUDA_BREACHES`, `AJUDA_REPUTATION`, `AJUDA_DOMAINS` and the providers' keys): where the form's IP is, the e-mail in public breaches, the IP and e-mail in spam and abuse databases, and the e-mail's domain. It is goweb's `lookup` package, the same as aprova's; answers stay a day in memory and are never stored. The e-mail goes to the breach providers, its hash and the IP to the reputation ones and the domain to iptools and the domain's own site: say so in the privacy policy.
+- **A Mastodon instance where you are an admin.** The team signs in with their accounts there,
+  and their roles on it decide what each person sees.
+- **FreeScout's [API & Webhooks](https://freescout.net/module/api-webhooks/) module.** ajuda talks
+  to FreeScout only through it. It is a **paid** module, and each license works on **one** FreeScout
+  install, bound to its address when you activate it.
+- **E-mail:** three mailboxes FreeScout reads and sends from over IMAP/SMTP (general,
+  council, founder; see [Who sees what](#who-sees-what)), plus a separate SMTP account
+  for ajuda's notices to the team.
+- **Two addresses behind HTTPS:** one for ajuda (e.g. `ajuda.example.social`) and one for
+  FreeScout (e.g. `freescout.example.social`). Only an admin opens FreeScout, to set it up.
 
-The image is `registry.gutocarvalho.net/images/ajuda:X.Y.Z-BUILD` (distroless, nonroot,
-read-only); `/data` holds the spool. The bolhaverse's install on kuma is
-`infra-config/ajuda/setup.sh`.
+```sh
+git clone https://gitlab.gutocarvalho.net/open/bolha/ajuda.git && cd ajuda
+cp .env.example .env            # passwords and FreeScout's address: read by docker compose
+cp ajuda.env.example ajuda.env  # ajuda's settings: filled in steps 2 and 3
+```
 
-Coming from the 0.x form: `ajuda -import-v0 /data/requests.jsonl` (inside the container, with
-the same variables) brings its requests in once, closed, with their dates, and FreeScout writes to
-nobody. Running it again skips what is already there.
+Fill `.env`. Make each password with `openssl rand -hex 24`.
+
+### 2. The Mastodon instance
+
+All of this happens on the instance, signed in as an admin.
+
+**a. The team's roles.** In *Administration → Roles*, the roles of the people who answer
+(e.g. Moderator, Admin, Owner) are already there or you create them. For each role, write down
+two things:
+- its **name**, spelled exactly as the instance spells it;
+- its **id**, the number in the address when you edit it: `/admin/roles/<id>/edit`.
+
+In `ajuda.env`:
+- `AJUDA_ROLES` lists the team's roles, e.g. `Owner=admin,Admin=admin,Moderator=editor`. Every
+  role listed signs in and sees the general box; ajuda treats `admin` and `editor` the same.
+- `AJUDA_COUNCIL_ROLES` and `AJUDA_FOUNDER_ROLES` say who also sees the council and founder
+  boxes.
+- `AJUDA_STAFF_ROLE_IDS` takes the ids of the team's roles: who gets notices.
+
+The defaults are the bolhaverse's role names, so set all four.
+
+**b. The sign-in app.** Register it once (the answer has `client_id` and `client_secret`):
+
+```sh
+curl -F client_name=ajuda -F scopes=profile \
+  -F redirect_uris=https://ajuda.example.social/auth/callback \
+  https://example.social/api/v1/apps
+```
+
+Put them in `AJUDA_CLIENT_ID` and `AJUDA_CLIENT_SECRET`, with `AJUDA_INSTANCE` and
+`AJUDA_BASE_URL`.
+
+**c. The @ajuda account.** It sends DMs to the team and to whoever asked, and it reads the team
+list:
+1. Create the account as usual.
+2. In its *Preferences → Profile*, mark it as a bot.
+3. Give it a role with the **Manage Users** permission (*Administration → Accounts → @ajuda →
+   Change role*). Without that permission the admin API answers 403. Turn off "Display role
+   badge" on that role if it shouldn't show on the profile.
+4. Signed in as @ajuda, make two applications in *Preferences → Development → New application*,
+   one per token, with only the scope each one needs:
+
+| Application | Scope | Goes in | Required |
+|---|---|---|---|
+| ajuda-lookup | `admin:read:accounts` | `AJUDA_LOOKUP_TOKEN` | yes: the team list, and it caps each sign-in's role |
+| ajuda-dm | `write:statuses` | `AJUDA_DM_TOKEN` | for DM notices |
+
+5. Open each application and copy "Your access token".
+
+**d. Test the tokens** before going on:
+
+```sh
+# 200 and a JSON list of the team (403: the role lacks Manage Users; 401: wrong token)
+curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $AJUDA_LOOKUP_TOKEN" \
+  "https://example.social/api/v2/admin/accounts?role_ids[]=<one of AJUDA_STAFF_ROLE_IDS>"
+# 200 and the @ajuda account
+curl -s -H "Authorization: Bearer $AJUDA_DM_TOKEN" https://example.social/api/v1/accounts/verify_credentials
+```
+
+### 3. FreeScout
+
+```sh
+docker compose up -d postgres freescout
+docker compose logs -f freescout      # wait for the install to finish (a few minutes)
+```
+
+FreeScout answers only at its `FREESCOUT_URL`, so point your reverse proxy at `127.0.0.1:8094`
+before going on. Then sign in with `FREESCOUT_ADMIN_EMAIL` and `FREESCOUT_ADMIN_PASSWORD`.
+
+1. **Module:** in *Manage → Modules*, install API & Webhooks and activate it with your
+   license key.
+2. **API key:** in *Manage → API & Webhooks*, generate it and put it in
+   `AJUDA_FREESCOUT_KEY`.
+3. **Mailboxes:** in *Manage → Mailboxes → New mailbox*, make three (general, council, founder),
+   each with its own address, plus its *Fetching* (IMAP) and *Sending* (SMTP) settings. Each id is
+   the number in its address (`/mailbox/<id>`). They go in `AJUDA_MAILBOX_GENERAL`,
+   `AJUDA_MAILBOX_COUNCIL` and `AJUDA_MAILBOX_FOUNDER`, all different.
+4. **Webhook:** in *Manage → API & Webhooks*, add `http://ajuda:8080/hooks/freescout` with the
+   events "Conversation created" and "Customer replied". `ajuda` is the container's name on
+   compose's network.
+5. **Webhook key**, which ajuda uses to check the webhook's signature:
+
+```sh
+K=$(docker compose exec -T freescout sh -c 'grep -h "^APP_KEY=" /data/config/.env /www/html/.env 2>/dev/null | head -1 | cut -d= -f2- | tr -d "\""')
+printf '%s' "${K}webhook_key" | openssl dgst -md5 -r | cut -d' ' -f1   # → AJUDA_WEBHOOK_KEY
+```
+
+6. **ajuda's narrow grant** on FreeScout's database, now that its tables exist. It lets ajuda keep
+   each member's FreeScout role in step with the team list:
+
+```sh
+docker compose exec -T postgres psql -U postgres -d freescout -f /freescout-grants.sql
+```
+
+Nobody on the team uses FreeScout. ajuda creates their FreeScout users itself, and they answer in
+ajuda's panel.
+
+### 4. ajuda
+
+Fill in the rest of `ajuda.env` (`AJUDA_SECRET`, SMTP and `AJUDA_ALERT_TO`), then:
+
+```sh
+docker compose up -d
+docker compose logs ajuda        # "ajuda X listening on :8080; ... freescout-db=true webhooks=true"
+curl -s http://127.0.0.1:8080/healthz
+```
+
+Point your reverse proxy at `127.0.0.1:8080` for `AJUDA_BASE_URL`, and set
+`AJUDA_TRUSTED_PROXIES` to its address. Then:
+1. Open the form and send a test request: it should show up in the panel (`/equipe`) and in
+   FreeScout's general box.
+2. Sign in with a team account.
+3. Make an API token on `/api-docs`.
+
+### Upgrading
+
+Change `AJUDA_IMAGE` in `.env` to the new release
+(`registry.gutocarvalho.net/images/ajuda:X.Y.Z-BUILD`; see [CHANGELOG](CHANGELOG.md)) and run
+`docker compose up -d`. ajuda migrates its own tables at start. Upgrade FreeScout the same way
+with `FREESCOUT_IMAGE`, after reading its release notes.
+
+### What else
+
+Optional: what is known about the requester from outside, on the conversation page while it is
+open (`AJUDA_IP_INFO`, `AJUDA_BREACHES`, `AJUDA_REPUTATION`, `AJUDA_DOMAINS` and the providers'
+keys):
+- where the form's IP is;
+- whether the e-mail is in public breaches;
+- whether the IP or the e-mail is in spam and abuse databases;
+- the e-mail's domain.
+
+It is goweb's `lookup` package, the same as aprova's. Answers stay a day in memory and are never
+stored. The e-mail goes to the breach providers, its hash and the IP to the reputation ones, and
+the domain to iptools and the domain's own site: say so in the privacy policy.
+
+The image (`registry.gutocarvalho.net/images/ajuda`, public) is distroless, runs as nonroot and has
+a read-only filesystem. `/data` holds the spool. The bolhaverse runs it from its own
+infrastructure repo, with the same steps.
+
+Coming from the 0.x form: run `ajuda -import-v0 /data/requests.jsonl` inside the container, with
+the same variables. It brings the old requests in once, closed and with their dates, and FreeScout
+e-mails nobody. Running it again skips what is already there.
 
 ## Architecture
 

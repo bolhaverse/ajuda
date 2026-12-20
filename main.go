@@ -36,7 +36,7 @@ var templateFS embed.FS
 //go:embed assets
 var assetFS embed.FS
 
-// config holds every setting, from AJUDA_* environment variables (.env.example).
+// config holds every setting, from AJUDA_* environment variables (ajuda.env.example).
 type config struct {
 	listen        string
 	lang          string

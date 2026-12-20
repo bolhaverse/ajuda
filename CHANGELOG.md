@@ -2,6 +2,10 @@
 
 All notable changes to ajuda. Versions follow [SemVer](https://semver.org/).
 
+## Unreleased
+
+- **Installing outside the bolhaverse:** `docker-compose.yml` now brings everything (ajuda, PostgreSQL and FreeScout, with the spool on a volume and the databases and roles made on first boot), and the README has the steps: the Mastodon instance (roles, Manage Users, the sign-in app, the @ajuda account and its two tokens, how to test them), FreeScout (the paid API & Webhooks module, mailboxes, webhook, webhook key, ajuda's narrow grant), the first start and upgrades. The settings split in two: `.env` for compose (passwords, FreeScout's address) and `ajuda.env` for the app, with neutral example values.
+
 ## 1.3.1 — 2026-12-20
 
 - **The API page reads better** (goweb v0.23.1, open/gcn/ui 0.5.0): the routes legend is its own card (methods and scope, with `public`), scopes and errors have color (each scope with a short name and a read or write tag, each error colored by family, the error body as a real example), the examples are syntax-highlighted on the server, and the errors card follows the page's language.

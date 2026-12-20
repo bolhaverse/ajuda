@@ -1,14 +1,96 @@
-# Put it behind your usual reverse proxy. Settings go in .env (see .env.example).
+# ajuda with everything it needs on one host: PostgreSQL (ajuda's tables and FreeScout's) and
+# FreeScout, the engine that holds the conversations. Step by step: README > Install.
+#
+#   cp .env.example .env            # passwords, image, FreeScout's address (this file reads it)
+#   cp ajuda.env.example ajuda.env  # the app's settings: instance, tokens, mailboxes, e-mail
+#   docker compose up -d postgres freescout     # then set FreeScout up (README > Install, step 3)
+#   docker compose up -d
+#
+# Put both behind your HTTPS reverse proxy: ajuda on 127.0.0.1:8080 (the sign-in cookie needs
+# HTTPS) and FreeScout on 127.0.0.1:8094, at the host of FREESCOUT_URL (only an admin uses it,
+# to set it up). Postgres creates the databases on first boot only (an empty ./data/postgres).
 services:
   ajuda:
-    build: .
-    image: ajuda:local
+    image: ${AJUDA_IMAGE:-registry.gutocarvalho.net/images/ajuda:1.3.1-2798}
+    # build: .              # to build from this checkout instead of pulling the image
     container_name: ajuda
     restart: unless-stopped
-    env_file: .env
+    env_file: ajuda.env
+    environment:
+      # built from .env, so the passwords live in one place
+      AJUDA_DB: postgres://ajuda:${AJUDA_DB_PASSWORD:?set AJUDA_DB_PASSWORD in .env}@postgres:5432/ajuda?sslmode=disable
+      AJUDA_FREESCOUT_DB: postgres://ajuda_fs:${AJUDA_FS_DB_PASSWORD:?set AJUDA_FS_DB_PASSWORD in .env}@postgres:5432/freescout?sslmode=disable
+      AJUDA_FREESCOUT_URL: http://${FREESCOUT_HOST:?set FREESCOUT_HOST in .env}
+      AJUDA_DATA_DIR: /data
+    volumes:
+      - ./data/ajuda:/data   # the spool: requests waiting for FreeScout
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 128m
     ports:
       - "127.0.0.1:8080:8080"
+    depends_on:
+      ajuda-data: {condition: service_completed_successfully}
+      postgres: {condition: service_healthy}
+      freescout: {condition: service_started}
+
+  # gives ./data/ajuda to the user the image runs as (nonroot, 65532), once per start
+  ajuda-data:
+    image: busybox:1.37
+    command: ["chown", "65532:65532", "/data"]
+    volumes:
+      - ./data/ajuda:/data
+    restart: "no"
+
+  freescout:
+    image: ${FREESCOUT_IMAGE:-nfrastack/freescout:2.2.29}   # FreeScout 1.8.255
+    container_name: freescout
+    restart: unless-stopped
+    environment:
+      SITE_URL: ${FREESCOUT_URL:?set FREESCOUT_URL in .env}
+      SETUP_TYPE: AUTO
+      ENABLE_AUTO_UPDATE: "FALSE"
+      DB_TYPE: pgsql
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: freescout
+      DB_USER: freescout
+      DB_PASS: ${FREESCOUT_DB_PASSWORD:?set FREESCOUT_DB_PASSWORD in .env}
+      ADMIN_EMAIL: ${FREESCOUT_ADMIN_EMAIL:?set FREESCOUT_ADMIN_EMAIL in .env}
+      ADMIN_FIRST_NAME: Admin
+      ADMIN_LAST_NAME: ajuda
+      ADMIN_PASS: ${FREESCOUT_ADMIN_PASSWORD:?set FREESCOUT_ADMIN_PASSWORD in .env}
+      TIMEZONE: ${TIMEZONE:-UTC}
+      SCHEDULER_TYPE: service
+    volumes:
+      - ./data/freescout:/data   # its config, modules and attachments
+    ports:
+      - "127.0.0.1:8094:80"
+    networks:
+      default:
+        # FreeScout only answers to the host of its SITE_URL, so ajuda reaches it by that name
+        aliases: ["${FREESCOUT_HOST}"]
+    mem_limit: 512m
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      # read by contrib/initdb to create the roles and databases
+      AJUDA_DB_PASSWORD: ${AJUDA_DB_PASSWORD}
+      AJUDA_FS_DB_PASSWORD: ${AJUDA_FS_DB_PASSWORD}
+      FREESCOUT_DB_PASSWORD: ${FREESCOUT_DB_PASSWORD}
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+      - ./contrib/initdb:/docker-entrypoint-initdb.d:ro
+      - ./contrib/freescout-grants.sql:/freescout-grants.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
