@@ -5,6 +5,9 @@ it; this file says how to change it without breaking what the README promises. I
 standard of open/gcn/go-app-template; read the decisions in `docs/decisions/` before undoing
 something that looks odd.
 
+Before a merge request, run `scripts/pre-pr.sh` (the pipeline's gates, locally, in Docker) and follow
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Commands
 
 ```sh
@@ -14,7 +17,7 @@ go vet ./...
 docker run -d --name ajuda-testdb -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=ajuda_test -p 127.0.0.1:55432:5432 postgres:17-alpine
 AJUDA_TEST_DB='postgres://postgres@127.0.0.1:55432/ajuda_test?sslmode=disable' go test -p 1 ./...
 go install golang.org/x/vuln/cmd/govulncheck@v1.9.0 && "$(go env GOPATH)/bin/govulncheck" ./...
-~/storage/bin/sec-check .   # the CI security gates, locally
+scripts/pre-pr.sh           # every CI gate, locally (Docker only); --quick while iterating
 docker build --build-arg BUILD=local -t ajuda:local .
 ```
 

@@ -337,6 +337,8 @@ Go, one binary, server-rendered pages without JavaScript, shared code from
 [AGENTS.md](AGENTS.md)). CI also runs betterleaks, govulncheck, trivy and the linters. Strict CSP
 with no inline code, CSRF on every form, signed webhooks, requester text defanged in every message.
 
+Please report vulnerabilities to contato@gutocarvalho.net, not in a public issue.
+
 ## Development
 
 ```sh
@@ -347,6 +349,9 @@ Tests that need PostgreSQL skip themselves without `AJUDA_TEST_DB`; they own tha
 point it at a throwaway one. [`AGENTS.md`](AGENTS.md) is the guide for changing ajuda, by hand or
 with a coding agent: the commands, a map of the code and the rules a change must keep, with the
 tests that guard each one.
+
+Before opening a merge request, run `scripts/pre-pr.sh`: it runs every check of the pipeline
+locally, with only Docker and git. [CONTRIBUTING.md](CONTRIBUTING.md) has the rest.
 
 ## Versions
 
