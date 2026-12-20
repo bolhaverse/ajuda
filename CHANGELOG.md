@@ -6,6 +6,12 @@ All notable changes to ajuda. Versions follow [SemVer](https://semver.org/).
 
 - **Installing outside the bolhaverse:** `docker-compose.yml` now brings everything (ajuda, PostgreSQL and FreeScout, with the spool on a volume and the databases and roles made on first boot), and the README has the steps: the Mastodon instance (roles, Manage Users, the sign-in app, the @ajuda account and its two tokens, how to test them), FreeScout (the paid API & Webhooks module, mailboxes, webhook, webhook key, ajuda's narrow grant), the first start and upgrades. The settings split in two: `.env` for compose (passwords, FreeScout's address) and `ajuda.env` for the app, with neutral example values.
 
+## 1.4.2 — 2026-12-20
+
+- **Status at a glance:** a pending conversation's tag is amber and a closed one's green, on the conversation and in the queue.
+- **Internal notes stand out:** the note's block is tinted amber, with a stronger border, and its tag is filled, so it can't be mistaken for a reply.
+- goweb v0.26.0: the API's token check is the Auth's own (`RequireBearer` method), which checks a local account's owner on every use; token events are logged with the sign-in events.
+
 ## 1.4.1 — 2026-12-20
 
 goweb v0.25.0. No new required setting: `/data` was already writable.

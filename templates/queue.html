@@ -44,7 +44,7 @@
   <td><span class="chips">
     {{if eq .Status "closed"}}<span class="st">{{t $T "status_closed"}}</span>
     {{else}}{{if .Mine}}<span class="st st-mine">{{$T.st_mine}}</span>{{else if .Assignee}}<span class="st">{{.Assignee}}</span>{{else}}<span class="st st-new">{{$T.st_free}}</span>{{end}}
-    {{if .Waiting}}<span class="st st-replied">{{$T.st_replied}}</span>{{else}}<span class="st">{{t $T (printf "status_%s" .Status)}}</span>{{end}}
+    {{if .Waiting}}<span class="st st-replied">{{$T.st_replied}}</span>{{else}}<span class="st st-{{.Status}}">{{t $T (printf "status_%s" .Status)}}</span>{{end}}
     {{if .Closing}}<span class="st st-closing">{{$T.st_closing}}</span>{{end}}{{end}}
   </span></td>
 </tr>

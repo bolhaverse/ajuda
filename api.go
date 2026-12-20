@@ -132,15 +132,15 @@ func ownerAcct(owner string) (string, bool) {
 func actorOf(r *http.Request) apiActor { a, _ := r.Context().Value(actorKey{}).(apiActor); return a }
 
 func (s *server) apiRoutes(mux *http.ServeMux) (*api.Router, error) {
-	event := func(_ *http.Request, e auth.Event) {
-		log.Printf("api %s %s %s", e.Kind, e.Account, e.Detail)
-	}
-	read := func(h http.HandlerFunc) http.Handler { return auth.RequireBearer(s.tokens, event, s.withActor(h)) }
+	// the Auth method (goweb v0.26): token events go to the Auth's OnEvent, and it checks the owner
+	// of a local account's token on every use (ajuda has no local accounts; personal tokens are
+	// checked against the team list in withActor)
+	read := func(h http.HandlerFunc) http.Handler { return s.auth.RequireBearer(s.tokens, s.withActor(h)) }
 	write := func(h http.HandlerFunc) http.Handler {
 		return s.auth.RequireScope(s.tokens, scopeWrite, s.withActor(h))
 	}
 	// unknown paths under /api/ answer JSON, behind the token as well: probing needs one
-	r := api.NewRouter(mux, func(h http.Handler) http.Handler { return auth.RequireBearer(s.tokens, event, h) })
+	r := api.NewRouter(mux, func(h http.Handler) http.Handler { return s.auth.RequireBearer(s.tokens, h) })
 	if err := r.ServeSpec(openapiDoc); err != nil {
 		return nil, err
 	}
