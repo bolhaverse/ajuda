@@ -1,6 +1,16 @@
 [extend]
 useDefault = true
 
-[allowlist]
+[[allowlists]]
 description = "Test fixtures"
 paths = ['''.*_test\.go$''']
+
+# Same placeholders as .betterleaks.toml (keep the two in sync): change-me in the README and
+# .env.example (old commits too), and the throwaway Postgres of the CI test job.
+[[allowlists]]
+description = "Placeholders, not secrets"
+regexTarget = "line"
+regexes = [
+  '''^\s*[A-Z_]*PASSWORD=change-me(-too)?\s*$''',
+  '''^\s*(POSTGRES_PASSWORD|PGPASSWORD):\s*admin\s*$''',
+]
