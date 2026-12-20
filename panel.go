@@ -288,7 +288,20 @@ func (s *server) handleConv(w http.ResponseWriter, r *http.Request) {
 	if v.Audit, err = s.store.auditFor(ctx, c.ID); err != nil {
 		log.Printf("panel: audit %d: %v", c.ID, err)
 	}
-	// oldest first, like a conversation is read
+	v.Threads = threadViews(c)
+	p := s.newPage(w, r)
+	p.Conv = &v
+	p.Boxes = s.policy.visibleBoxes(role)
+	p.AllBoxes = boxes
+	p.CanTakeOver = s.policy.canTakeOver(role)
+	p.Notice = r.URL.Query().Get("ok")
+	s.render(w, http.StatusOK, "conv.html", p)
+}
+
+// threadViews: the messages of a conversation as plain text, oldest first, like a
+// conversation is read (the panel and the API show the same).
+func threadViews(c *fsConversation) []threadView {
+	var out []threadView
 	for i := len(c.Embedded.Threads) - 1; i >= 0; i-- {
 		t := c.Embedded.Threads[i]
 		tv := threadView{Kind: t.Type, At: t.CreatedAt, Author: t.CreatedBy.name()}
@@ -306,15 +319,9 @@ func (s *server) handleConv(w http.ResponseWriter, r *http.Request) {
 		default:
 			continue
 		}
-		v.Threads = append(v.Threads, tv)
+		out = append(out, tv)
 	}
-	p := s.newPage(w, r)
-	p.Conv = &v
-	p.Boxes = s.policy.visibleBoxes(role)
-	p.AllBoxes = boxes
-	p.CanTakeOver = s.policy.canTakeOver(role)
-	p.Notice = r.URL.Query().Get("ok")
-	s.render(w, http.StatusOK, "conv.html", p)
+	return out
 }
 
 // action runs one change on a conversation the member can see, records it and goes back.
@@ -583,4 +590,9 @@ func htmlToText(s string) string {
 		lines[i] = strings.TrimRight(l, " \t")
 	}
 	return strings.TrimSpace(manyNL.ReplaceAllString(strings.Join(lines, "\n"), "\n\n"))
+}
+
+// handleAPIPage documents the API for the team (the tokens themselves are made on the server).
+func (s *server) handleAPIPage(w http.ResponseWriter, r *http.Request) {
+	s.render(w, http.StatusOK, "api.html", s.newPage(w, r))
 }

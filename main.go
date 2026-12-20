@@ -239,6 +239,14 @@ func main() {
 	if *health {
 		os.Exit(healthcheck())
 	}
+	// ajuda token add <name> [--days N] [--scope S]... | list | revoke <id>: needs only the data dir
+	if args := flag.Args(); len(args) > 0 && args[0] == "token" {
+		if err := auth.RunTokenCLI(newTokens(env("AJUDA_DATA_DIR", "/data")), args[1:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		return
+	}
 	cfg, err := loadConfig()
 	if err != nil {
 		log.Fatal(err)

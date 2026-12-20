@@ -1,0 +1,323 @@
+openapi: 3.1.0
+info:
+  title: ajuda API
+  version: "1"
+  summary: Help requests of the bolhaverse, as the team's panel sees them.
+  description: |
+    The JSON API of ajuda (ajuda.bolha.us), following goweb's API standard: everything under
+    /api/v1, JSON objects carrying `version`, times in RFC 3339 UTC or null, one error body.
+
+    **Tokens only.** There is no sign-in through the API. A token is made on the server with
+    `ajuda token add <name> [--days N] [--scope S]...` and printed once; send it as
+    `Authorization: Bearer ajuda_<id>_<secret>`. One token per consumer, named after it.
+
+    **Scopes.** `read` (a token made without scopes has it): the general box. `boxes:all`:
+    the council and founder boxes too (complaints about the team). `conversations:write`:
+    notes, replies and status. A token sees only its boxes: a conversation in another box
+    answers 404, as if it did not exist.
+
+    Changes are made in FreeScout as the system user (`ajuda.bolha.us`) and go to the
+    conversation's log as `token:<name>`. A reply is e-mailed to the person by FreeScout.
+    Repeated bad tokens from one address get 429.
+servers:
+  - url: https://ajuda.bolha.us
+security:
+  - bearer: []
+paths:
+  /api/v1/openapi.json:
+    get:
+      summary: This document (public).
+      security: []
+      responses:
+        "200":
+          description: The OpenAPI document.
+          content:
+            application/json: {}
+  /api/v1/health:
+    get:
+      summary: Health in the standard format.
+      description: "Checks: database, freescout and spool (requests waiting on disk; held ones wait for the council)."
+      responses:
+        "200":
+          description: ok or degraded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+        "503":
+          description: down.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/me:
+    get:
+      summary: The token, its scopes and the boxes it sees.
+      responses:
+        "200":
+          description: The token.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, token, id, scopes, boxes, expires]
+                properties:
+                  version: { type: string }
+                  token: { type: string, description: name of the token }
+                  id: { type: string }
+                  scopes: { type: array, items: { type: string } }
+                  boxes: { type: array, items: { $ref: "#/components/schemas/Box" } }
+                  expires: { type: [string, "null"], format: date-time }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/conversations:
+    get:
+      summary: Conversations of one box, most recently updated first.
+      parameters:
+        - { name: box, in: query, schema: { $ref: "#/components/schemas/Box" }, description: "default general" }
+        - { name: status, in: query, schema: { type: string, enum: [open, closed] }, description: "open (default) = active and pending" }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 }, description: "reads up to 2000 deep" }
+      responses:
+        "200":
+          description: One page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, box, status, items, total, limit, offset]
+                properties:
+                  version: { type: string }
+                  box: { $ref: "#/components/schemas/Box" }
+                  status: { type: string }
+                  items: { type: array, items: { $ref: "#/components/schemas/ConversationItem" } }
+                  total: { type: integer }
+                  limit: { type: integer }
+                  offset: { type: integer }
+        "400": { $ref: "#/components/responses/BadParameter" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/conversations/{id}:
+    get:
+      summary: One conversation, with the form's private part, the messages and the log.
+      parameters:
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "200":
+          description: The conversation.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Conversation" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/conversations/{id}/notes:
+    post:
+      summary: Add an internal note (only the team sees it). Scope conversations:write.
+      parameters:
+        - $ref: "#/components/parameters/ID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              additionalProperties: false
+              properties:
+                text: { type: string, maxLength: 10000 }
+      responses:
+        "200": { $ref: "#/components/responses/Done" }
+        "400": { $ref: "#/components/responses/BadJSON" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Invalid" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/conversations/{id}/replies:
+    post:
+      summary: Reply to the person (FreeScout e-mails it). Scope conversations:write.
+      parameters:
+        - $ref: "#/components/parameters/ID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              additionalProperties: false
+              properties:
+                text: { type: string, maxLength: 10000 }
+                status: { type: string, enum: [active, pending, closed], default: pending, description: "status after the reply" }
+                dm: { type: boolean, default: false, description: "also by DM, when the form has a Mastodon handle" }
+      responses:
+        "200": { $ref: "#/components/responses/Done" }
+        "400": { $ref: "#/components/responses/BadJSON" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Invalid" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/conversations/{id}/status:
+    post:
+      summary: Change the status. Scope conversations:write.
+      parameters:
+        - $ref: "#/components/parameters/ID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              additionalProperties: false
+              properties:
+                status: { type: string, enum: [active, pending, closed] }
+      responses:
+        "200": { $ref: "#/components/responses/Done" }
+        "400": { $ref: "#/components/responses/BadJSON" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Invalid" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: "ajuda_<id>_<secret>, made with `ajuda token add`"
+  parameters:
+    ID:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+  schemas:
+    Box:
+      type: string
+      enum: [general, council, founder]
+    Time:
+      type: [string, "null"]
+      format: date-time
+    ConversationItem:
+      type: object
+      required: [id, number, subject, status, box, customer, category, mastodon, assignee, waiting, closing, created_at, updated_at]
+      properties:
+        id: { type: integer }
+        number: { type: integer }
+        subject: { type: string }
+        status: { type: string, enum: [active, pending, closed, spam] }
+        box: { $ref: "#/components/schemas/Box" }
+        customer:
+          type: object
+          properties:
+            name: { type: string }
+            email: { type: string }
+        category: { type: string, description: "from the form; empty when it came by e-mail" }
+        mastodon: { type: string, description: "as typed in the form, never verified" }
+        assignee: { type: string, description: "empty when nobody holds it" }
+        waiting: { type: boolean, description: "the last word is the person's" }
+        closing: { type: boolean, description: "waiting on the person and closes by itself within 3 days" }
+        created_at: { $ref: "#/components/schemas/Time" }
+        updated_at: { $ref: "#/components/schemas/Time" }
+    Conversation:
+      allOf:
+        - $ref: "#/components/schemas/ConversationItem"
+        - type: object
+          required: [version, request, threads, audit]
+          properties:
+            version: { type: string }
+            request:
+              description: "the form's private part; null when it came by e-mail"
+              type: [object, "null"]
+              properties:
+                form_id: { type: string }
+                category: { type: string }
+                service: { type: string }
+                lang: { type: string }
+                ip: { type: string }
+                mastodon: { type: string }
+                whatsapp: { type: string }
+                origin: { type: string }
+                created_at: { $ref: "#/components/schemas/Time" }
+            threads:
+              type: array
+              description: oldest first, as plain text
+              items:
+                type: object
+                properties:
+                  kind: { type: string, enum: [customer, message, note, event] }
+                  author: { type: string }
+                  at: { $ref: "#/components/schemas/Time" }
+                  text: { type: string }
+            audit:
+              type: array
+              items:
+                type: object
+                properties:
+                  at: { $ref: "#/components/schemas/Time" }
+                  acct: { type: string, description: "team member, sistema-ajuda or token:<name>" }
+                  action: { type: string }
+                  detail: { type: string }
+    Health:
+      type: object
+      required: [app, version, status, checks]
+      properties:
+        app: { type: string }
+        version: { type: string }
+        status: { type: string, enum: [ok, degraded, down] }
+        checks:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              status: { type: string, enum: [ok, degraded, down] }
+              detail: { type: string }
+              at: { $ref: "#/components/schemas/Time" }
+    Problem:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+        message: { type: string }
+        fields:
+          type: array
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              code: { type: string }
+  responses:
+    Done:
+      description: Done.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [version, conversation, action]
+            properties:
+              version: { type: string }
+              conversation: { type: integer }
+              action: { type: string, enum: [note, reply, status] }
+              status: { type: string }
+    BadParameter:
+      description: bad_parameter
+      content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    BadJSON:
+      description: bad_json
+      content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    Invalid:
+      description: invalid, with fields
+      content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    Unauthorized:
+      description: unauthorized (no token, bad or expired), or too_many_attempts (429)
+      content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    Forbidden:
+      description: forbidden (the token lacks the scope)
+      content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    NotFound:
+      description: not_found
+      content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    Unavailable:
+      description: unavailable (FreeScout or the database did not answer)
+      content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } }

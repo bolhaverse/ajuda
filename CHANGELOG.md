@@ -2,6 +2,11 @@
 
 All notable changes to ajuda. Versions follow [SemVer](https://semver.org/).
 
+## 1.2.0 — 2026-12-20
+
+- A JSON API at `/api/v1`, on the same standard as the other apps (contract at `/api/v1/openapi.json`): the queue, one conversation with its messages, form data and log, and notes, replies and status changes. It takes tokens only, no user and password: `ajuda token add <name>` on the server. A token reads the general box; the council and founder boxes need their own scope, and so do changes, which the log records under the token's name.
+- The team's menu has an API page that explains how to use it.
+
 ## 1.1.2 — 2026-12-20
 
 - `ajuda -import-v0 <requests.jsonl>` brings the requests of the 0.x form into FreeScout once, at cutover: each one closed, with its original date and its private part (IP, contacts, where it came from), marked imported so FreeScout writes to nobody. Running it again skips what is already there.

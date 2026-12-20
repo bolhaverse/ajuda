@@ -45,8 +45,3 @@ build:
     - echo "published $IMAGE:$V-$CI_PIPELINE_ID"
   rules:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
-    # the 1.0 line is tried on kuma beside the old form before it replaces it (branch v1);
-    # those images are tagged X.Y.Z-BUILD only, never X.Y.Z or latest
-    - if: '$CI_COMMIT_BRANCH == "v1"'
-      variables:
-        ONLY_BUILD_TAG: "1"

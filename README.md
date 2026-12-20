@@ -10,6 +10,7 @@ engine behind it (conversations, the `ajuda@` mailbox, history), never seen by a
 - [What it does](#what-it-does)
 - [Who sees what](#who-sees-what)
 - [Notices](#notices)
+- [API](#api)
 - [Running it](#running-it)
 - [Architecture](#architecture)
 - [Testing and security](#testing-and-security)
@@ -58,6 +59,42 @@ conversation in a box someone can't see answers 404, and no notice about it reac
 | Whoever holds the conversation | the requester replied; someone took it over | the same |
 | Mattermost | new conversation in the general box | channel webhook |
 | `AJUDA_ALERT_TO` | the spool is stuck for 15 minutes; requests are being held | e-mail and Mattermost, without request text |
+
+## API
+
+A JSON API for scripts and agents, on goweb's API standard
+([decision 0004](docs/decisions/0004-api-tokens.md)); the contract is at
+[`/api/v1/openapi.json`](openapi.yaml) and the team's panel documents it on its API page.
+Tokens only, no sign-in: make one on the server and send it as `Authorization: Bearer`.
+
+```sh
+docker exec ajuda /ajuda token add claude --days 90 --scope read --scope conversations:write
+docker exec ajuda /ajuda token list
+docker exec ajuda /ajuda token revoke <id>
+```
+
+| Scope | Lets the token |
+|---|---|
+| `read` (the default) | read the general box: queue, conversations, form data, log |
+| `boxes:all` | read and change the council and founder boxes too |
+| `conversations:write` | add notes, reply (FreeScout e-mails it) and change the status |
+
+| Route | What |
+|---|---|
+| `GET /api/v1/health` | database, FreeScout and spool |
+| `GET /api/v1/me` | the token, its scopes and boxes |
+| `GET /api/v1/conversations?box=&status=open\|closed&limit=&offset=` | one box's conversations |
+| `GET /api/v1/conversations/{id}` | messages, the form's private part, the log |
+| `POST /api/v1/conversations/{id}/notes` | `{"text"}` |
+| `POST /api/v1/conversations/{id}/replies` | `{"text", "status", "dm"}` |
+| `POST /api/v1/conversations/{id}/status` | `{"status"}` |
+
+```sh
+curl -s -H "Authorization: Bearer $TOKEN" "https://ajuda.bolha.us/api/v1/conversations?status=open"
+```
+
+A conversation in a box the token can't see answers 404. Changes show in FreeScout as the system
+user and in the log as `token:<name>`.
 
 ## Running it
 

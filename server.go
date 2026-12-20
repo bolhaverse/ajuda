@@ -34,6 +34,7 @@ type server struct {
 	dm     *dmer
 	mm     *mattermost
 	lookup *lookup.Client
+	tokens *auth.Tokens // API tokens (api.go), AJUDA_DATA_DIR/tokens.json
 
 	perIP       *limiter // accepted form requests per IP per hour
 	global      *limiter // accepted form requests per hour, everyone
@@ -96,6 +97,8 @@ func newServer(cfg config, tmpl *template.Template, st *store) (*server, error) 
 	if s.auth, err = auth.New(ac); err != nil {
 		return nil, err
 	}
+	s.tokens = newTokens(cfg.dataDir)
+	s.tokens.TrustedProxies = cfg.proxies
 	return s, nil
 }
 
@@ -117,6 +120,11 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /{$}", s.handleSubmit)
 	mux.HandleFunc("GET /release-notes", s.handleNotes)
 	mux.Handle("GET /release-notes.json", relnotes.JSONHandler("ajuda", version, releases))
+
+	// JSON API, tokens only (api.go)
+	if _, err := s.apiRoutes(mux); err != nil {
+		panic(err) // the embedded contract is checked by the tests
+	}
 
 	// FreeScout → ajuda, internal network only (the edge refuses /hooks/)
 	mux.HandleFunc("POST /hooks/freescout", s.handleHook)
@@ -140,6 +148,7 @@ func (s *server) routes() http.Handler {
 	}
 	mux.Handle("GET /equipe", team(s.handleQueue))
 	mux.Handle("GET /equipe/preferencias", team(s.handlePrefs))
+	mux.Handle("GET /equipe/api", team(s.handleAPIPage))
 	mux.Handle("POST /equipe/preferencias", act(s.handlePrefsSave))
 	mux.Handle("POST /equipe/retidos", act(s.handleReleaseHeld))
 	mux.Handle("GET /c/{id}", team(s.handleConv))

@@ -29,6 +29,8 @@ docker build --build-arg BUILD=local -t ajuda:local .
 | `freescout.go` | the FreeScout API client (conversations, threads, users) |
 | `policy.go` | boxes and roles: who sees, takes over and moves (decision 0003) |
 | `panel.go` | the team's pages and actions; text/HTML conversion |
+| `api.go`, `openapi.yaml` | the JSON API (decision 0004): tokens only, boxes by scope |
+| `import.go` | `-import-v0`: the 0.x form's requests into FreeScout, once |
 | `staff.go` | the team list from bolha.us (admin API), each member's FreeScout user, the narrow FreeScout DB grant |
 | `hooks.go` | FreeScout webhooks (signature, audience) and team notices |
 | `notify.go` | e-mail, Mastodon DM, Mattermost; `defang`, `qp` |
@@ -65,7 +67,11 @@ docker build --build-arg BUILD=local -t ajuda:local .
 8. **Both languages** for every text, e-mails and DMs included (`TestTextsInBothLanguages`).
 9. **Config only from env**, validated at start; secrets never in the repository, the image or
    the logs.
-10. **Retention**: whatever ajuda stores about a request goes when the conversation goes
+10. **The API and its contract change together** (`TestAPISpecMatchesRoutes`); every API route
+    is behind a token (`RequireBearer` or `RequireScope`), every route with an id goes through
+    `apiLoad` (boxes by scope, 404 otherwise) and every write through `apiWrite` (audited as
+    `token:<name>`). No session ever reaches the API (`TestAPIAccessAndWrites`).
+11. **Retention**: whatever ajuda stores about a request goes when the conversation goes
     (`forgetConversation`); a new table must join that.
 
 ## Releasing
@@ -73,8 +79,7 @@ docker build --build-arg BUILD=local -t ajuda:local .
 - `VERSION` holds `X.Y.Z`; CI adds the build number. Every version needs its `CHANGELOG.md`
   entry (it is the public `/release-notes` page). A new setting an install must make is a minor,
   with that line in bold at the top of the entry.
-- Images go to `registry.gutocarvalho.net/images/ajuda`; pin `X.Y.Z-BUILD`. Branch `v1` builds
-  only the `X.Y.Z-BUILD` tag (the 1.0 line tried beside the old form).
+- Images go to `registry.gutocarvalho.net/images/ajuda`; pin `X.Y.Z-BUILD`. Since the cutover (2026-12-20) `main` is the only line; `v1` was merged into it.
 - Install and upgrade on kuma: `private/gcn/infra-config/ajuda/setup.sh`.
 - Code, comments, commits and the README in English; pages in pt and en.
 

@@ -156,3 +156,11 @@ select{font:inherit;color:var(--text);background:var(--paper);border:1px solid v
 .src-down{color:var(--warn)}
 @media (max-width:720px){.who-grid{grid-template-columns:1fr}}
 .muted{color:var(--text-faint)}
+/* API page (1.2.0) */
+.api-doc h2{margin:22px 0 8px;font-size:1.1rem}
+.api-doc h2:first-child{margin-top:0}
+.api-doc pre{font-family:var(--mono,ui-monospace,monospace);font-size:.84rem;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2,var(--surface));overflow-wrap:anywhere;white-space:pre-wrap;margin:8px 0 12px}
+.api-doc ul{padding-left:1.1rem}
+.api-doc li{margin:4px 0}
+.api-doc code{overflow-wrap:anywhere}
+.api-doc .facts{margin:10px 0}
