@@ -195,9 +195,9 @@ Point your reverse proxy at `127.0.0.1:8080` for `AJUDA_BASE_URL`, and set
 
 ### Upgrading
 
-Change `AJUDA_IMAGE` in `.env` to the new release
-(`registry.gutocarvalho.net/images/ajuda:X.Y.Z-BUILD`; see [CHANGELOG](CHANGELOG.md)) and run
-`docker compose up -d`. ajuda migrates its own tables at start. Upgrade FreeScout the same way
+The compose uses `registry.gutocarvalho.net/images/ajuda:latest` unless `AJUDA_IMAGE` in `.env`
+says otherwise. In production, pin the immutable `X.Y.Z-BUILD` tag there, and to upgrade change it
+to the new release (see [CHANGELOG](CHANGELOG.md)) and run `docker compose pull && docker compose up -d`. ajuda migrates its own tables at start. Upgrade FreeScout the same way
 with `FREESCOUT_IMAGE`, after reading its release notes.
 
 ### Settings
