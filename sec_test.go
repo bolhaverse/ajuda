@@ -311,12 +311,14 @@ func TestStaleSyncSurvivesRestart(t *testing.T) {
 	}
 }
 
-// "ajuda token add" needs --days, at most 365, and every --days given is checked.
+// "ajuda token add" needs --days, at most 365, and every --days given is checked; a --days that
+// goweb reads as the value of --by or --scope doesn't count.
 func TestTokenCLINeedsDays(t *testing.T) {
 	toks := newTokens(t.TempDir())
 	for _, args := range [][]string{
 		{"add", "bot"}, {"add", "bot", "--days", "0"}, {"add", "bot", "--days", "366"},
-		{"add", "bot", "--days", "30", "--days", "3650"}, {"add", "bot", "--days", "30", "--days", "0"}, {"add", "bot", "--days"}, {"add", "bot", "--days", "x"},
+		{"add", "bot", "--days", "30", "--days", "3650"}, {"add", "bot", "--days", "30", "--days", "0"},
+		{"add", "--by", "--days", "30"}, {"add", "bot", "--scope", "--days", "30"}, {"add", "bot", "--by", "--days", "--days", "0"}, {"add", "bot", "--days"}, {"add", "bot", "--days", "x"},
 	} {
 		if err := tokenCLI(toks, args, io.Discard); err == nil {
 			t.Errorf("%v accepted", args)

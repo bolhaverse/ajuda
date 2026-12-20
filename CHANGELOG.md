@@ -12,8 +12,7 @@ goweb v0.25.0. No new required setting: `/data` was already writable.
 
 - **Logging out ends the session on the server.** A copy of the cookie stops working at once, also after a restart: ended sessions are kept in `/data/sessions.json` (`AJUDA_SESSIONS_FILE` moves it). Cookies from before this version are only cleared by logout and end on their own within the session lifetime.
 - **Leaving the team ends the panel sessions too.** When a sync with bolha.us finds a member no longer on the list, every session they hold ends with their personal tokens, so coming back later does not revive an old cookie.
-- The API page refuses a token form that fails the CSRF check with its own message ("the form expired or came from another site").
-- `ajuda token add` still needs `--days`, 1 to 365; goweb's `--days 0` (a token that never ends) stays refused.
+- `ajuda token add` still needs `--days`, 1 to 365; goweb's `--days 0` (a token that never ends) stays refused. Fixed: a `--days` written right after `--by` or `--scope` (which goweb reads as their value) no longer passes for one, so `ajuda token add --by --days 30` can't make a token that never ends.
 - The IP lookups skip more addresses that are not on the public internet (CGNAT, benchmarking, documentation and reserved ranges, NAT64, 6to4, Teredo): a requester behind 6to4 or Teredo gets no origin or reputation card; the e-mail checks still run.
 
 ## 1.4.0 — 2026-12-20
