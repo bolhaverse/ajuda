@@ -521,8 +521,8 @@ func (s *server) handleAPIDocs(w http.ResponseWriter, r *http.Request) {
 	t := p.T
 	o := apidocs.Options{App: "ajuda", Kicker: t["kicker"], Lede: t["api_lede"], Warn: t["api_warn"],
 		Rule: t["api_rule"], BaseURL: s.cfg.baseURL, Lang: p.Lang,
-		Scopes: []apidocs.Def{{Name: auth.ScopeRead, What: t["api_scope_read"]}, {Name: scopeAllBoxes, What: t["api_scope_boxes"]},
-			{Name: scopeWrite, What: t["api_scope_write"]}},
+		Scopes: []apidocs.Def{{Name: auth.ScopeRead, What: t["api_scope_read"]}, {Name: scopeAllBoxes, What: t["api_scope_boxes"], Title: t["api_scope_boxes_title"]},
+			{Name: scopeWrite, What: t["api_scope_write"], Title: t["api_scope_write_title"]}},
 		Examples: []apidocs.Example{
 			{Title: t["api_ex_list"], Code: "TOKEN=ajuda_…   # " + t["api_from_vault"] + "\nAPI=" + s.cfg.baseURL + "/api/v1\ncurl -s -H \"Authorization: Bearer $TOKEN\" \"$API/conversations?status=open\""},
 			{Title: t["api_ex_reply"], Code: "curl -s -X POST -H \"Authorization: Bearer $TOKEN\" -H \"Content-Type: application/json\" \\\n  -d '{\"text\": \"" + t["api_ex_reply_text"] + "\", \"status\": \"pending\"}' $API/conversations/ID/replies"},

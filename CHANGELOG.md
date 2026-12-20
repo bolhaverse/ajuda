@@ -2,6 +2,10 @@
 
 All notable changes to ajuda. Versions follow [SemVer](https://semver.org/).
 
+## 1.3.1 — 2026-12-20
+
+- **The API page reads better** (goweb v0.23.1, open/gcn/ui 0.5.0): the routes legend is its own card (methods and scope, with `public`), scopes and errors have color (each scope with a short name and a read or write tag, each error colored by family, the error body as a real example), the examples are syntax-highlighted on the server, and the errors card follows the page's language.
+
 ## 1.3.0 — 2026-12-20
 
 - **Personal API tokens.** Signed in, a member of the team makes, lists and revokes their own tokens on `/api-docs` (1, 7 or 30 days). A personal token acts as them: the boxes their role sees, their name in FreeScout and in the conversation's log; it stops working when they leave the team list (decision 0005). Service tokens (`ajuda token add`) are as before.
