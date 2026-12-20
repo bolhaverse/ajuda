@@ -29,15 +29,19 @@ down, suggestion, complaint about the team, something else.
 The form doesn't depend on FreeScout or the database: it writes each request to a spool on
 local disk and delivers it (now, or every 30 seconds until it works). Anti-abuse without third
 parties: a honeypot field, a signed time token, 5 requests per IP per hour (IPv6 by /64), a global
-budget per hour (past it, requests are held until someone on the council releases them) and a
-ceiling on the spool.
+budget per hour (past it, requests are held until someone on the council releases them) and
+ceilings on the spool: 2000 waiting for delivery and, apart, 300 held, so a flood of held requests
+never stops the ones within the budget (reaching the held ceiling alerts the team). A form token
+already used is refused before it counts against an address, and a full per-address table drops
+its oldest entry instead of refusing newcomers.
 
 **The panel** (`/equipe`): the queue by box (open, mine, unassigned, closed), each conversation
 with what the form collected (IP included) and its history, and the actions: take, take over
 (council and founder), let go, internal note, answer (by e-mail, and by DM when the member ticks
 it, unticked by default: the handle is the requester's, unverified), change state, move up to a more restricted box
-(only the founder moves one down). Someone removed or demoted on bolha.us loses access with the
-next team list (every 30 minutes). Each person chooses whether to get DMs (`/equipe/preferencias`).
+(only the founder moves one down). Only the bolha.us sign-in reaches it. Someone removed or
+demoted on bolha.us, or moved to a role outside `AJUDA_ROLES`, loses access with the next team
+list (asked of bolha.us every 30 minutes, without a cache in between). Each person chooses whether to get DMs (`/equipe/preferencias`).
 
 **On its own**: a conversation waiting on the requester for 14 days is closed with a note; closed
 conversations, and everything ajuda kept about them, are deleted after a year.
@@ -241,9 +245,11 @@ name you pick), shows it once, and lists and revokes your own tokens. Send it as
 There are two kinds of token:
 - **Personal** ([decision 0005](docs/decisions/0005-personal-tokens.md)): made on `/api-docs`,
   for 1, 7 or 30 days. It can read, plus `conversations:write` if you tick it. It acts as you: your
-  role's boxes, and your name in FreeScout and in the log. Leaving the team list ends it.
-- **Service**: made on the server, one per consumer. It acts as the system user and shows in the
-  log as `token:<name>`:
+  role's boxes, and your name in FreeScout and in the log. Leaving the team list deletes it (coming
+  back doesn't revive it). If the team list hasn't been refreshed from bolha.us for 2 hours,
+  personal tokens answer 503 until it is (the team is alerted once; the panel keeps working).
+- **Service**: made on the server, one per consumer, for 1 to 365 days (`--days` is required). It
+  acts as the system user and shows in the log as `token:<name>`:
 
 ```sh
 docker exec ajuda /ajuda token add backup --days 90 --scope read

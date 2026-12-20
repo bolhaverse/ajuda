@@ -23,9 +23,23 @@ read-only unless the app sets `AllowWrite` and says why in a decision: this one.
 - **Why writing**: the team answers requests from scripts and agents in their own name (Guto's
   case: an agent that drafts and posts replies). A read-only token would push them to the
   service token, which acts as the system user and hides who did it.
-- The role comes from the team list, refreshed from bolha.us every 30 minutes: a member who
-  leaves or is demoted keeps their old reach for up to that long, then the token answers 403 or
-  sees less. Service tokens (decision 0004) stay as they were.
+- The role comes from the team list, refreshed from bolha.us every 30 minutes, with no cache in
+  between (until 1.4.0 a 30-minute cache sat under the 30-minute job, so it could take up to an
+  hour): a member who leaves or is demoted keeps their old reach for up to 30 minutes, then the
+  token sees less. A member who leaves the list has their personal tokens deleted at that sync
+  (a sweep after every good sync), so coming back doesn't revive them. The role must also be one
+  `AJUDA_ROLES` lets sign in. Service tokens (decision 0004) stay as they were.
+- **Staleness** (1.4.0): if no sync has worked for 2 hours (bolha.us or the lookup token down),
+  personal tokens answer 503 until one works, and the team is alerted once. The panel does not
+  stop: it caps the session's role by the same list, sessions last 4 hours, and locking the team
+  out while bolha.us is down would hurt more than it protects. The clock starts at the process's
+  start, so a restart while bolha.us is down gives the last list 2 more hours.
+- **Owners** (1.4.0): only a token without an owner is a service token. An owner that isn't a
+  `mastodon:<acct>` of the bolha.us sign-in is refused (403), never taken for a service token;
+  likewise the panel takes only sessions from that sign-in (provider id `mastodon`), so another
+  provider's account with a member's name is not them.
+- **Audit** (1.4.0): a change through the API is logged as the member (or `token:<name>`) with
+  `via = api:<token id>`, so it is told apart from a click on the panel.
 
 ## Consequences
 

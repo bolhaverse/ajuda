@@ -402,7 +402,11 @@ func testDB(t *testing.T) string {
 	return dsn
 }
 
-func newHarness(t *testing.T) *harness {
+func newHarness(t *testing.T) *harness { t.Helper(); return newHarnessWith(t, nil) }
+
+// newHarnessWith lets a test change the config (e.g. a second sign-in provider) before the
+// server starts.
+func newHarnessWith(t *testing.T, change func(*config)) *harness {
 	t.Helper()
 	dsn := testDB(t)
 	st, err := openStore(dsn)
@@ -417,9 +421,20 @@ func newHarness(t *testing.T) *harness {
 	app.StartTLS()
 	t.Cleanup(app.Close)
 	roles, _ := auth.ParseRoles("Fundador=admin,Sábios=admin,Magos=editor,Protetores=editor")
+	// not t.TempDir: goweb records a token's last use in the background, and that write may land
+	// after the test; removal retries instead of failing the test
+	dataDir, err := os.MkdirTemp("", "ajuda-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for i := 0; i < 50 && os.RemoveAll(dataDir) != nil; i++ {
+			time.Sleep(20 * time.Millisecond)
+		}
+	})
 	cfg := config{
 		listen: ":0", lang: "pt", family: "bolha", enHosts: []string{"help.bolha.us"},
-		dataDir: t.TempDir(), baseURL: app.URL, formKey: []byte("form-key-for-tests-0123456789abcdef"),
+		dataDir: dataDir, baseURL: app.URL, formKey: []byte("form-key-for-tests-0123456789abcdef"),
 		dbURL: dsn, fsURL: fsts.URL, fsKey: "fskey", fsDB: dsn, webhookKey: []byte("whkey"),
 		mailboxes: map[box]int{boxGeneral: mbGeneral, boxCouncil: mbCouncil, boxFounder: mbFounder},
 		council:   []string{"Sábios"}, founder: []string{"Fundador"},
@@ -427,6 +442,9 @@ func newHarness(t *testing.T) *harness {
 		autocloseDays: 14, retentionDays: 365,
 		auth: auth.Config{App: "ajuda", BaseURL: app.URL, Secret: []byte("secret-for-tests-0123456789abcdefghij"),
 			Roles: roles, Provider: &auth.Mastodon{Instance: mts.URL, ClientID: "id", ClientSecret: "sec"}},
+	}
+	if change != nil {
+		change(&cfg)
 	}
 	tmpl, err := parseTemplates()
 	if err != nil {

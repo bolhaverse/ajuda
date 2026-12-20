@@ -28,6 +28,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
 )
 
 // member is one team member as the instance lists them.
@@ -43,37 +45,32 @@ type directory struct {
 	token    string
 	roleIDs  []int
 	client   *http.Client
-
-	mu      sync.Mutex
-	team    []member
-	fetched time.Time
+	mu       sync.Mutex // one lookup at a time
 }
 
-const directoryTTL = 30 * time.Minute
+// teamSource is the sign-in provider whose accounts the team list names (bolha.us, Mastodon).
+// Only a session from it reaches the panel, and only a token owned by one of its accounts acts
+// as a member: another provider's "bia" is not the team's bia.
+const teamSource = "mastodon"
+
+// staleAfter: with no successful sync for this long, personal tokens pause (the list may still
+// name someone bolha.us removed) and the team is told once. The panel keeps working: it caps
+// the session's role by the same list, and locking the team out while bolha.us is down would
+// hurt more than it protects.
+const staleAfter = 2 * time.Hour
 
 var localHandle = regexp.MustCompile(`^[a-z0-9_]{1,30}$`)
 
-// members returns the team, from a cache of 30 minutes. With no token configured it returns
-// nothing (the panel still works; notifications then reach only who signed in before).
+// members asks bolha.us for the team, every time: no cache, so the 30-minute job really looks
+// again and a removal shows within one period (decision 0005). With no token configured it
+// returns nothing (loadConfig requires one).
 func (d *directory) members(ctx context.Context) ([]member, error) {
 	if d == nil || d.token == "" {
 		return nil, nil
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.team != nil && time.Since(d.fetched) < directoryTTL {
-		return d.team, nil
-	}
-	team, err := d.fetch(ctx)
-	if err != nil {
-		if d.team != nil {
-			log.Printf("staff: lookup failed, keeping the last list: %v", err)
-			return d.team, nil
-		}
-		return nil, err
-	}
-	d.team, d.fetched = team, time.Now()
-	return team, nil
+	return d.fetch(ctx)
 }
 
 type adminAccount struct {
@@ -230,17 +227,107 @@ func splitName(name, acct string) (string, string) {
 	return first, last
 }
 
-// refreshStaff keeps the staff table in step with the instance (called by a job).
+// refreshStaff keeps the staff table in step with the instance (the job, every 30 minutes, and
+// a sign-in not on the list, once a minute at most). After a successful sync it deletes the
+// personal tokens of whoever is no longer on the list; after a failure it checks staleness.
 func (s *server) refreshStaff(ctx context.Context) {
 	team, err := s.dir.members(ctx)
+	if err == nil && len(team) == 0 {
+		return // no lookup token
+	}
+	if err == nil {
+		err = s.store.syncStaff(ctx, team)
+	}
 	if err != nil {
 		log.Printf("staff: %v", err)
+		s.alertIfStale(ctx)
 		return
 	}
-	if len(team) == 0 {
+	s.setStaffSynced(time.Now())
+	s.revokeLeftTokens(ctx)
+}
+
+func (s *server) setStaffSynced(t time.Time) {
+	s.staffMu.Lock()
+	defer s.staffMu.Unlock()
+	s.staffSynced, s.staleAlerted = t, false
+}
+
+// staffStale: the team list has not been synced for staleAfter.
+func (s *server) staffStale() bool {
+	s.staffMu.Lock()
+	defer s.staffMu.Unlock()
+	return time.Since(s.staffSynced) > staleAfter
+}
+
+// alertIfStale tells the team once (until the next good sync) that the list is stale.
+func (s *server) alertIfStale(ctx context.Context) {
+	s.staffMu.Lock()
+	since := s.staffSynced
+	send := time.Since(since) > staleAfter && !s.staleAlerted
+	if send {
+		s.staleAlerted = true
+	}
+	s.staffMu.Unlock()
+	if send {
+		s.alert(ctx, "lista da equipe desatualizada", fmt.Sprintf(
+			"A lista da equipe não é atualizada pelo bolha.us desde %s (o token de consulta ou o bolha.us estão fora?). Enquanto isso os tokens pessoais da API estão suspensos; o painel segue funcionando com a última lista. Tudo volta sozinho na próxima atualização que der certo.",
+			since.In(time.Local).Format("02/01 15:04")))
+	}
+}
+
+// revokeLeftTokens deletes every personal token whose member is not active on the team list, so
+// coming back later does not revive an old token. A sweep, not a hook on the change: it also
+// catches a crash between the sync and the tokens file, and members who left before 1.4.0.
+func (s *server) revokeLeftTokens(ctx context.Context) {
+	toks, err := s.tokens.List()
+	if err != nil {
+		log.Printf("staff: tokens: %v", err)
 		return
 	}
-	if err := s.store.syncStaff(ctx, team); err != nil {
-		log.Printf("staff: sync: %v", err)
+	for _, tok := range toks {
+		acct, ok := ownerAcct(tok.Owner)
+		if !ok {
+			continue
+		}
+		row, err := s.store.staff(ctx, acct)
+		if err != nil {
+			log.Printf("staff: tokens of %s: %v", acct, err)
+			continue
+		}
+		if row == nil || !row.Active {
+			if err := s.tokens.Revoke(tok.ID); err != nil {
+				log.Printf("staff: revoke %s of %s: %v", tok.ID, acct, err)
+				continue
+			}
+			log.Printf("staff: %s left the team list, token %s deleted", acct, tok.ID)
+		}
 	}
+}
+
+// teamRoleMap is the role map of the team's sign-in provider: who may sign in (AJUDA_ROLES).
+func teamRoleMap(c auth.Config) auth.RoleMap {
+	ps := c.Providers
+	if c.Provider != nil {
+		ps = append([]auth.Provider{c.Provider}, ps...)
+	}
+	for _, p := range ps {
+		if m, ok := p.(*auth.Mastodon); ok && (m.ID == "" || m.ID == teamSource) {
+			if len(m.Roles) > 0 {
+				return m.Roles
+			}
+			return c.Roles
+		}
+	}
+	return nil
+}
+
+// teamRole is a staff row's role if it counts: active, and a role the sign-in lets in. A member
+// moved on bolha.us to a role outside AJUDA_ROLES loses the panel and the API, as they would at
+// their next sign-in.
+func (s *server) teamRole(row *staffRow) string {
+	if row == nil || !row.Active || row.Role == "" || s.teamRoles.Level(row.Role) == auth.None {
+		return ""
+	}
+	return row.Role
 }

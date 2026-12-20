@@ -38,33 +38,43 @@ type server struct {
 	tokens *auth.Tokens    // API tokens (api.go), AJUDA_DATA_DIR/tokens.json
 	web    *auth.WebTokens // personal tokens on /api-docs (decision 0005)
 
-	perIP       *limiter // accepted form requests per IP per hour
-	global      *limiter // accepted form requests per hour, everyone
-	staffMiss   *limiter // a sign-in not on the team list looks again, once a minute at most
-	tokMu       sync.Mutex
-	usedTok     map[string]time.Time // form tokens already spent
-	hookMu      sync.Mutex
-	seenHook    map[string]time.Time // webhook bodies seen in the last minutes (replays)
-	heldAlerted *limiter             // one "requests held" alert per hour
-	kick        chan struct{}
-	events      chan hookEvent
+	perIP           *limiter // accepted form requests per IP per hour
+	global          *limiter // accepted form requests per hour, everyone
+	staffMiss       *limiter // a sign-in not on the team list looks again, once a minute at most
+	tokMu           sync.Mutex
+	usedTok         map[string]time.Time // form tokens already spent
+	hookMu          sync.Mutex
+	seenHook        map[string]time.Time // webhook bodies seen in the last minutes (replays)
+	heldAlerted     *limiter             // one "requests held" alert per hour
+	heldFullAlerted *limiter             // one "held at the ceiling" alert per hour
+	kick            chan struct{}
+	events          chan hookEvent
+
+	// the team list's freshness (staff.go): personal tokens pause when it is older than staleAfter
+	teamRoles    auth.RoleMap // the roles the bolha.us sign-in lets in (AJUDA_ROLES)
+	staffMu      sync.Mutex
+	staffSynced  time.Time // last successful sync with bolha.us (start of the process before the first)
+	staleAlerted bool
 }
 
 func newServer(cfg config, tmpl *template.Template, st *store) (*server, error) {
 	client := &http.Client{Timeout: 15 * time.Second}
 	s := &server{
 		cfg: cfg, tmpl: tmpl, store: st,
-		fs:          newFreescout(cfg.fsURL, cfg.fsKey),
-		policy:      &policy{council: cfg.council, founder: cfg.founder, mailboxes: cfg.mailboxes},
-		dir:         &directory{instance: cfg.instance, token: cfg.lookupToken, roleIDs: cfg.staffRoleIDs, client: client},
-		mail:        cfg.smtp,
-		perIP:       newLimiter(5, time.Hour),
-		global:      newLimiter(60, time.Hour),
-		heldAlerted: newLimiter(1, time.Hour),
-		staffMiss:   newLimiter(1, time.Minute),
-		kick:        make(chan struct{}, 1),
-		events:      make(chan hookEvent, 500),
-		lookup:      lookup.New(cfg.lookups, client, "ajuda/"+version+" (+https://gitlab.gutocarvalho.net/open/bolha/ajuda)"),
+		fs:              newFreescout(cfg.fsURL, cfg.fsKey),
+		policy:          &policy{council: cfg.council, founder: cfg.founder, mailboxes: cfg.mailboxes},
+		dir:             &directory{instance: cfg.instance, token: cfg.lookupToken, roleIDs: cfg.staffRoleIDs, client: client},
+		mail:            cfg.smtp,
+		perIP:           newLimiter(5, time.Hour),
+		global:          newLimiter(60, time.Hour),
+		heldAlerted:     newLimiter(1, time.Hour),
+		heldFullAlerted: newLimiter(1, time.Hour),
+		staffMiss:       newLimiter(1, time.Minute),
+		kick:            make(chan struct{}, 1),
+		events:          make(chan hookEvent, 500),
+		lookup:          lookup.New(cfg.lookups, client, "ajuda/"+version+" (+https://gitlab.gutocarvalho.net/open/bolha/ajuda)"),
+		teamRoles:       teamRoleMap(cfg.auth),
+		staffSynced:     time.Now(),
 	}
 	if cfg.dmToken != "" {
 		s.dm = &dmer{instance: cfg.instance, token: cfg.dmToken, client: client}

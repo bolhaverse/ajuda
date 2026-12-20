@@ -103,7 +103,7 @@
 {{if $c.Audit}}
 <h2 class="section-title">{{.T.audit}}</h2>
 <ul class="audit">
-  {{range $c.Audit}}<li>{{when .At}} · @{{.Acct}} · {{.Action}}{{if .Detail}} ({{.Detail}}){{end}}</li>{{end}}
+  {{range $c.Audit}}<li>{{when .At}} · @{{.Acct}}{{if .Via}} · {{.Via}}{{end}} · {{.Action}}{{if .Detail}} ({{.Detail}}){{end}}</li>{{end}}
 </ul>
 {{end}}
 {{template "foot" .}}

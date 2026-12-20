@@ -11,6 +11,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"log"
 	"net"
 	"net/http"
@@ -199,18 +200,30 @@ func (s *server) handleSubmit(w http.ResponseWriter, r *http.Request) {
 		s.render(w, http.StatusUnprocessableEntity, "form.html", p)
 		return
 	}
-	if !s.perIP.allow(limitKey(ip)) {
+	expired := func() {
+		p.Errors["form"] = T["err_expired"]
+		p.Token = s.formToken(time.Now().Add(-10 * time.Second))
+		s.render(w, http.StatusUnprocessableEntity, "form.html", p)
+	}
+	// A token already spent is refused before the per-IP limiter: one valid token replayed from
+	// many addresses must not take a place in the limiter's table for each of them.
+	if s.tokenSpent(r.PostFormValue("t")) {
+		expired()
+		return
+	}
+	key := limitKey(ip)
+	if !s.perIP.allow(key) {
 		p.Errors["form"] = T["err_rate"]
 		p.Token = s.formToken(time.Now().Add(-10 * time.Second))
 		s.render(w, http.StatusTooManyRequests, "form.html", p)
 		return
 	}
 	// spent only once the request is otherwise accepted: past the per-IP limit, so one client
-	// can't spend tokens faster than it can send requests
+	// can't spend tokens faster than it can send requests. Losing the race to a concurrent
+	// replay gives the limiter's place back.
 	if !s.spendToken(r.PostFormValue("t"), time.Now()) {
-		p.Errors["form"] = T["err_expired"]
-		p.Token = s.formToken(time.Now().Add(-10 * time.Second))
-		s.render(w, http.StatusUnprocessableEntity, "form.html", p)
+		s.perIP.undo(key)
+		expired()
 		return
 	}
 	req := formRequest{
@@ -224,6 +237,9 @@ func (s *server) handleSubmit(w http.ResponseWriter, r *http.Request) {
 	held := !s.global.allow("*")
 	if err := s.spool.put(req, held); err != nil {
 		log.Printf("form: %s not kept: %v", req.ID, err)
+		if errors.Is(err, errHeldFull) {
+			s.alertHeldFull()
+		}
 		p.Errors["form"] = T["err_rate"]
 		p.Token = s.formToken(time.Now().Add(-10 * time.Second))
 		s.render(w, http.StatusServiceUnavailable, "form.html", p)
@@ -326,6 +342,14 @@ func (s *server) spendToken(tok string, now time.Time) bool {
 	return true
 }
 
+// tokenSpent says whether a token was already used, without spending it.
+func (s *server) tokenSpent(tok string) bool {
+	s.tokMu.Lock()
+	defer s.tokMu.Unlock()
+	_, used := s.usedTok[tok]
+	return used
+}
+
 func (s *server) signForm(v string) string {
 	m := hmac.New(sha256.New, s.cfg.formKey)
 	m.Write([]byte(v))
@@ -388,12 +412,34 @@ func (l *limiter) allow(key string) bool {
 				delete(l.hits, k)
 			}
 		}
-		if len(l.hits) >= maxKeys {
-			return false // fail closed for new keys while the table is full of live entries
+		// Still full of live entries (many sources at once): the entry with the oldest last hit
+		// goes. Refusing every new key instead would let a flood from many addresses shut the
+		// form for everyone (Strix vuln-0002); the global budget still bounds the total.
+		for len(l.hits) >= maxKeys {
+			oldK, oldT := "", now
+			for k, ts := range l.hits {
+				if last := ts[len(ts)-1]; oldK == "" || last.Before(oldT) {
+					oldK, oldT = k, last
+				}
+			}
+			delete(l.hits, oldK)
 		}
 	}
 	l.hits[key] = append(keep, now)
 	return true
+}
+
+// undo takes back the last hit of key (the request it allowed was refused afterwards).
+func (l *limiter) undo(key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if ts := l.hits[key]; len(ts) > 0 {
+		if len(ts) == 1 {
+			delete(l.hits, key)
+		} else {
+			l.hits[key] = ts[:len(ts)-1]
+		}
+	}
 }
 
 // limitKey groups IPv6 clients by /64 (one host usually owns the whole prefix).

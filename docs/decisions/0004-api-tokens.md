@@ -17,6 +17,8 @@ The panel signs people in through bolha.us; a script or an agent has no such acc
 - **Tokens only** (`auth.RequireBearer` for reads, `RequireScope` for writes): no session reads
   the API, so the API needs no CSRF and its rules don't depend on the panel's sign-in. Tokens are
   made with `ajuda token add` on the server and kept hashed in `AJUDA_DATA_DIR/tokens.json`.
+  Since 1.4.0 `--days` is required, 1 to 365: every service token ends (tokens made before keep
+  their lifetime, which may be none; list them with `ajuda token list`).
 - **Boxes stay closed by default**: a token reads the general box; `boxes:all` opens the council
   and founder boxes (complaints about the team), for a consumer of the council's only. A
   conversation in a box the token can't see answers 404, as in the panel (decision 0003).

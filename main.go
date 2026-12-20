@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/apidocs"
 	"html/template"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -240,9 +241,9 @@ func main() {
 	if *health {
 		os.Exit(healthcheck())
 	}
-	// ajuda token add <name> [--days N] [--scope S]... | list | revoke <id>: needs only the data dir
+	// ajuda token add <name> --days N [--scope S]... | list | revoke <id>: needs only the data dir
 	if args := flag.Args(); len(args) > 0 && args[0] == "token" {
-		if err := auth.RunTokenCLI(newTokens(env("AJUDA_DATA_DIR", "/data")), args[1:], os.Stdout); err != nil {
+		if err := tokenCLI(newTokens(env("AJUDA_DATA_DIR", "/data")), args[1:], os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
 		}
@@ -349,3 +350,32 @@ var saoPaulo = func() *time.Location {
 	}
 	return l
 }()
+
+// maxServiceTokenDays caps a service token's lifetime: every token ends, and a year is the most.
+const maxServiceTokenDays = 365
+
+// tokenCLI is goweb's token CLI with one rule more: "add" needs --days, 1 to 365 (goweb makes a
+// token that never ends without it). Every --days given is checked, since the last one wins.
+func tokenCLI(t *auth.Tokens, args []string, stdout io.Writer) error {
+	if len(args) > 0 && args[0] == "add" {
+		days := 0
+		for i := 1; i < len(args); i++ {
+			if args[i] != "--days" {
+				continue
+			}
+			if i+1 >= len(args) {
+				return errors.New("--days needs a number of days, 1 to 365")
+			}
+			n, err := strconv.Atoi(args[i+1])
+			if err != nil || n < 1 || n > maxServiceTokenDays {
+				return fmt.Errorf("--days: 1 to %d", maxServiceTokenDays)
+			}
+			days = n
+			i++
+		}
+		if days == 0 {
+			return fmt.Errorf("token add needs --days N (1 to %d): a service token always ends", maxServiceTokenDays)
+		}
+	}
+	return auth.RunTokenCLI(t, args, stdout)
+}

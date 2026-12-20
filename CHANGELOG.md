@@ -6,6 +6,17 @@ All notable changes to ajuda. Versions follow [SemVer](https://semver.org/).
 
 - **Installing outside the bolhaverse:** `docker-compose.yml` now brings everything (ajuda, PostgreSQL and FreeScout, with the spool on a volume and the databases and roles made on first boot), and the README has the steps: the Mastodon instance (roles, Manage Users, the sign-in app, the @ajuda account and its two tokens, how to test them), FreeScout (the paid API & Webhooks module, mailboxes, webhook, webhook key, ajuda's narrow grant), the first start and upgrades. The settings split in two: `.env` for compose (passwords, FreeScout's address) and `ajuda.env` for the app, with neutral example values.
 
+## 1.4.0 — 2026-12-20
+
+Security fixes from the review of 2026-12-20 (Strix and by hand). No new setting.
+
+- **The form survives a flood from many addresses.** A form token already used is refused before it counts against an address, so one token replayed from thousands of addresses no longer fills the per-address table; a full table drops its oldest entry instead of refusing everyone new. Held requests (over the hourly budget) have their own ceiling of 300, apart from the 2000 waiting for delivery, so a held flood no longer makes the form answer 503 to everyone; reaching it alerts the team, at most once an hour.
+- **Personal tokens can't become service tokens.** Only a token without an owner is a service token; an owner ajuda doesn't recognise is refused (403). The panel takes only the bolha.us sign-in.
+- **The team list is fresh.** The 30-minute job asks bolha.us every time (a cache under it could make a removal take an hour). If no update works for 2 hours, personal tokens answer 503 until one does, and the team gets one alert; the panel keeps working (decision 0005).
+- **Leaving the team deletes personal tokens**, so coming back doesn't revive them; a member moved to a role that can't sign in (`AJUDA_ROLES`) loses the panel and the API.
+- **Service tokens always end:** `ajuda token add` needs `--days`, 1 to 365. Tokens made before keep their lifetime; check them with `ajuda token list`.
+- The conversation's log tells a change through the API from a click on the panel: `via` holds `api:<token id>` (in the API and on the page).
+
 ## 1.3.2 — 2026-12-20
 
 - **The lookup cards line up:** in the e-mail history and reputation tables, the source and each result now sit on the same line (the cells align on the text baseline, not on the top), and the column headers no longer carry a band that started at the text's edge.

@@ -43,6 +43,7 @@ docker build --build-arg BUILD=local -t ajuda:local .
 | `templates/`, `assets/` | pages; `style.css` is a copy from open/gcn/ui (never edit), `app.css` is ours |
 | `harness_test.go` | fake FreeScout, fake Mastodon, test database, signed-in clients |
 | `ajuda_test.go`, `server_test.go` | behaviour and standard tests |
+| `sec_test.go` | regressions of the 2026-12-20 security review (form flood, tokens, team list) |
 
 ## Rules a change must keep
 
@@ -63,8 +64,11 @@ docker build --build-arg BUILD=local -t ajuda:local .
    reduced to text by `htmlToText` and escaped by the template.
 5. **Team notices never come from the ajuda@ mailbox** (`loadConfig` refuses it): a reply or a
    bounce would become a conversation.
-6. **Anti-abuse stays**: honeypot, time token, 5 per IP per hour (IPv6 by /64), global budget
-   with held requests, spool ceiling (`TestValidationHoneypotAndRate`, `TestGlobalBudgetHolds`).
+6. **Anti-abuse stays**: honeypot, time token (a spent one is refused before the per-IP limiter),
+   5 per IP per hour (IPv6 by /64; a full table drops its oldest entry, never refuses everyone),
+   global budget with held requests, spool ceilings per folder (held apart and lower, alerting)
+   (`TestValidationHoneypotAndRate`, `TestGlobalBudgetHolds`, `TestFloodReplayedTokenSkipsLimiter`,
+   `TestFloodLimiterFullEvictsOldest`, `TestFloodHeldCeiling`).
 7. **Security headers on every response, nothing inline** (`TestSecurityHeadersEverywhere`,
    `TestPagesHaveNothingInline`); no internal error text on a page.
 8. **Both languages** for every text, e-mails and DMs included (`TestTextsInBothLanguages`).
@@ -73,9 +77,13 @@ docker build --build-arg BUILD=local -t ajuda:local .
 10. **The API and its contract change together** (`TestAPISpecMatchesRoutes`); every API route
     is behind a token (`RequireBearer` or `RequireScope`), every route with an id goes through
     `apiLoad` (boxes by the token's actor, 404 otherwise) and every write through `apiWrite`
-    (audited as the member, or `token:<name>`). A personal token acts as its owner on the team
-    list, never beyond their role (decision 0005). No session ever reaches the API
-    (`TestAPIAccessAndWrites`, `TestPersonalTokens`).
+    (audited as the member, or `token:<name>`, with `via = api:<token id>`). Only a token without
+    an owner is a service token. A personal token acts as its owner on the team list, never
+    beyond their role (decision 0005), pauses while the list is stale and is deleted when they
+    leave it; the panel and the API take only the bolha.us sign-in and roles `AJUDA_ROLES` lets
+    in. No session ever reaches the API (`TestAPIAccessAndWrites`, `TestPersonalTokens`,
+    `TestTokenOwnerMustBeKnown`, `TestPanelNeedsTeamSignIn`, `TestStaleTeamListRefusesPersonalTokens`,
+    `TestRemovedMemberLosesTokens`, `TestAuditRecordsVia`).
 11. **Retention**: whatever ajuda stores about a request goes when the conversation goes
     (`forgetConversation`); a new table must join that.
 

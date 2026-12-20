@@ -55,17 +55,21 @@ func (s *server) member(r *http.Request) (*auth.User, string) {
 	if !ok {
 		return nil, ""
 	}
+	if u.Source != teamSource { // the team list names bolha.us accounts: another provider's "bia" is not her
+		return &u, ""
+	}
 	role := s.policy.role(&u)
 	row, err := s.store.staff(r.Context(), u.ID)
 	if err == nil && row == nil && s.staffMiss.allow("*") {
 		s.refreshStaff(r.Context()) // just added on bolha.us: look again, once a minute at most
 		row, err = s.store.staff(r.Context(), u.ID)
 	}
-	if err != nil || row == nil || !row.Active {
+	listed := s.teamRole(row) // active, with a role AJUDA_ROLES lets in
+	if err != nil || listed == "" {
 		return &u, ""
 	}
-	if s.policy.roleRank(row.Role) < s.policy.roleRank(role) {
-		role = row.Role
+	if s.policy.roleRank(listed) < s.policy.roleRank(role) {
+		role = listed
 	}
 	return &u, role
 }
@@ -355,7 +359,7 @@ func (s *server) action(w http.ResponseWriter, r *http.Request, do func(ctx cont
 		s.renderError(w, r, http.StatusBadGateway)
 		return
 	}
-	if err := s.store.audit(ctx, u.ID, c.ID, name, detail); err != nil {
+	if err := s.store.audit(ctx, u.ID, "", c.ID, name, detail); err != nil {
 		log.Printf("panel: audit: %v", err)
 	}
 	dest := "/c/" + strconv.Itoa(c.ID) + "?ok=" + name
@@ -549,7 +553,7 @@ func (s *server) handleReleaseHeld(w http.ResponseWriter, r *http.Request) {
 			log.Printf("held: %v", err)
 		}
 		log.Printf("held: %s discarded %d", u.ID, n)
-		_ = s.store.audit(r.Context(), u.ID, 0, "discard-held", strconv.Itoa(n))
+		_ = s.store.audit(r.Context(), u.ID, "", 0, "discard-held", strconv.Itoa(n))
 		http.Redirect(w, r, "/equipe?ok=held_discarded", http.StatusSeeOther)
 		return
 	}
@@ -558,7 +562,7 @@ func (s *server) handleReleaseHeld(w http.ResponseWriter, r *http.Request) {
 		log.Printf("held: %v", err)
 	}
 	log.Printf("held: %s released %d", u.ID, n)
-	_ = s.store.audit(r.Context(), u.ID, 0, "release-held", strconv.Itoa(n))
+	_ = s.store.audit(r.Context(), u.ID, "", 0, "release-held", strconv.Itoa(n))
 	s.kickDelivery()
 	http.Redirect(w, r, "/equipe?ok=held", http.StatusSeeOther)
 }

@@ -5,9 +5,10 @@ package main
 //
 //   - personal: made by a team member on /api-docs (goweb WebTokens, Owner = their sign-in). It
 //     acts as them: the boxes their role on the team list sees (refreshed every 30 minutes),
-//     their FreeScout user, their name in the log; off the team list, it stops working.
-//   - service: "ajuda token add <name>" on the server, for a script or another app. It acts in
-//     FreeScout as the system user and goes to the log as "token:<name>".
+//     their FreeScout user, their name in the log; off the team list, it stops working and is
+//     deleted at the next sync; while the list is stale (staleAfter), it pauses.
+//   - service: "ajuda token add <name> --days N" on the server (no owner), for a script or
+//     another app. It acts in FreeScout as the system user and goes to the log as "token:<name>".
 //
 // Scopes of a service token:
 //   - read (a token made without scopes has it): the general box, its conversations and
@@ -49,22 +50,41 @@ type apiActor struct {
 	Boxes  []box
 	fsAcct string // whose FreeScout user makes the changes
 	fsName string
+	via    string // in the log: api:<token id> (a panel click has none)
 }
 
 type actorKey struct{}
 
-// actorFor: a personal token acts as its member while they are on the team list, with the boxes
-// of their current role; ok is false when they are not (any more).
-func (s *server) actorFor(ctx context.Context, tok auth.Token) (apiActor, bool) {
-	if acct, ok := ownerAcct(tok.Owner); ok {
-		row, err := s.store.staff(ctx, acct)
-		if err != nil || row == nil || !row.Active || row.Role == "" {
-			return apiActor{}, false
+var (
+	errNotOnTeam = errors.New("the token's owner is not on the team list")
+	errStaleTeam = errors.New("the team list is out of date: personal tokens are paused until it is refreshed")
+)
+
+// actorFor: only a token without an owner is a service token. A personal token acts as its
+// member while they are on the team list with a role the sign-in lets in, with the boxes of
+// that role; an owner ajuda doesn't recognise (another provider's account) is refused, never
+// taken for a service token. While the team list is stale (staleAfter) personal tokens pause.
+func (s *server) actorFor(ctx context.Context, tok auth.Token) (apiActor, error) {
+	if tok.Owner != "" {
+		acct, ok := ownerAcct(tok.Owner)
+		if !ok {
+			return apiActor{}, errNotOnTeam
 		}
-		return apiActor{Kind: "person", Acct: row.Acct, Role: row.Role, Boxes: s.policy.visibleBoxes(row.Role),
-			fsAcct: row.Acct, fsName: row.Name}, true
+		if s.staffStale() {
+			return apiActor{}, errStaleTeam
+		}
+		row, err := s.store.staff(ctx, acct)
+		if err != nil {
+			return apiActor{}, err
+		}
+		role := s.teamRole(row)
+		if role == "" {
+			return apiActor{}, errNotOnTeam
+		}
+		return apiActor{Kind: "person", Acct: row.Acct, Role: role, Boxes: s.policy.visibleBoxes(role),
+			fsAcct: row.Acct, fsName: row.Name, via: "api:" + tok.ID}, nil
 	}
-	a := apiActor{Kind: "service", Acct: "token:" + tok.Name, fsAcct: systemAcct, fsName: "ajuda.bolha.us"}
+	a := apiActor{Kind: "service", Acct: "token:" + tok.Name, fsAcct: systemAcct, fsName: "ajuda.bolha.us", via: "api:" + tok.ID}
 	if s.tokens.Has(tok, scopeAllBoxes) {
 		for _, b := range boxes {
 			if s.policy.mailboxes[b] > 0 {
@@ -74,7 +94,7 @@ func (s *server) actorFor(ctx context.Context, tok auth.Token) (apiActor, bool) 
 	} else {
 		a.Boxes = []box{boxGeneral}
 	}
-	return a, true
+	return a, nil
 }
 
 // withActor puts the token's actor in the request, or refuses a personal token whose member
@@ -82,9 +102,17 @@ func (s *server) actorFor(ctx context.Context, tok auth.Token) (apiActor, bool) 
 func (s *server) withActor(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		tok, _ := auth.TokenFrom(r)
-		a, ok := s.actorFor(r.Context(), tok)
-		if !ok {
-			api.Error(w, http.StatusForbidden, api.CodeForbidden, "the token's owner is not on the team list")
+		a, err := s.actorFor(r.Context(), tok)
+		switch {
+		case errors.Is(err, errStaleTeam):
+			api.Error(w, http.StatusServiceUnavailable, api.CodeUnavailable, err.Error())
+			return
+		case errors.Is(err, errNotOnTeam):
+			api.Error(w, http.StatusForbidden, api.CodeForbidden, err.Error())
+			return
+		case err != nil:
+			log.Printf("api: actor: %v", err)
+			api.Error(w, http.StatusServiceUnavailable, api.CodeUnavailable, "the database did not answer")
 			return
 		}
 		next(w, r.WithContext(context.WithValue(r.Context(), actorKey{}, a)))
@@ -98,7 +126,7 @@ func ownerAcct(owner string) (string, bool) {
 		return "", false
 	}
 	src, id, ok := strings.Cut(owner, ":")
-	return id, ok && src == "mastodon" && id != "" // the team list is bolha.us accounts only
+	return id, ok && src == teamSource && id != "" // the team list is bolha.us accounts only
 }
 
 func actorOf(r *http.Request) apiActor { a, _ := r.Context().Value(actorKey{}).(apiActor); return a }
@@ -305,6 +333,7 @@ type apiRequest struct {
 type apiAudit struct {
 	At     *string `json:"at"`
 	Acct   string  `json:"acct"`
+	Via    string  `json:"via"` // api:<token id> for a write through the API, empty for the panel
 	Action string  `json:"action"`
 	Detail string  `json:"detail"`
 }
@@ -372,7 +401,7 @@ func (s *server) apiConv(w http.ResponseWriter, r *http.Request) {
 		log.Printf("api: audit %d: %v", c.ID, err)
 	} else {
 		for _, a := range rows {
-			out.Audit = append(out.Audit, apiAudit{At: api.Time(a.At), Acct: a.Acct, Action: a.Action, Detail: a.Detail})
+			out.Audit = append(out.Audit, apiAudit{At: api.Time(a.At), Acct: a.Acct, Via: a.Via, Action: a.Action, Detail: a.Detail})
 		}
 	}
 	api.JSON(w, http.StatusOK, out)
@@ -418,7 +447,7 @@ func (s *server) apiWrite(w http.ResponseWriter, r *http.Request, body any, chec
 		api.Error(w, http.StatusServiceUnavailable, api.CodeUnavailable, "FreeScout did not answer")
 		return
 	}
-	if err := s.store.audit(ctx, a.Acct, c.ID, action, detail); err != nil {
+	if err := s.store.audit(ctx, a.Acct, a.via, c.ID, action, detail); err != nil {
 		log.Printf("api: audit: %v", err)
 	}
 	api.JSON(w, http.StatusOK, apiDone{Version: version, Conversation: c.ID, Action: action, Status: map[bool]string{true: detail}[action != "note"]})

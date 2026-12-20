@@ -1,7 +1,7 @@
 package main
 
 // Background work, in the web process (one instance only):
-//   - staff: the team list from bolha.us, every 30 minutes;
+//   - staff: the team list from bolha.us, every 30 minutes, asked fresh each time (staff.go);
 //   - autoclose: a conversation waiting on the person who asked (pending) with no change for
 //     AJUDA_AUTOCLOSE_DAYS (14) is closed, with a note saying why (requirements of 2026-12-19);
 //   - retention: closed conversations older than AJUDA_RETENTION_DAYS (365) are deleted in
@@ -79,7 +79,7 @@ func (s *server) autoclose(ctx context.Context, now time.Time) error {
 				if err := s.fs.update(ctx, c.ID, sys, statusClosed, -1, 0); err != nil {
 					return err
 				}
-				_ = s.store.audit(ctx, systemAcct, c.ID, "autoclose", fmt.Sprintf("%d dias", s.cfg.autocloseDays))
+				_ = s.store.audit(ctx, systemAcct, "", c.ID, "autoclose", fmt.Sprintf("%d dias", s.cfg.autocloseDays))
 				closed++
 			}
 			if page >= pg.TotalPages {

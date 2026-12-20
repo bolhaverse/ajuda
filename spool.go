@@ -7,8 +7,10 @@ package main
 //     (a flood must not reach 20+ inboxes), see handleRelease.
 // A file is removed once its conversation is saved in ajuda's database. Between "created in
 // FreeScout" and "saved", the conversation id is written into the file first, so a crash in
-// between never creates the conversation twice. Bounded: past maxSpoolFiles nothing new is
-// accepted (the form answers 503).
+// between never creates the conversation twice. Bounded per folder: past maxSpoolFiles pending
+// or maxHeldFiles held nothing new goes into that folder (the form answers 503). Held requests
+// have their own, smaller ceiling so a held flood can't stop new requests from being kept once
+// the hourly budget allows them again; reaching it alerts the team (alertHeldFull).
 
 import (
 	"context"
@@ -27,7 +29,8 @@ import (
 )
 
 const (
-	maxSpoolFiles = 2000
+	maxSpoolFiles = 2000             // pending
+	maxHeldFiles  = 300              // held: a flood waits here for the council, so the ceiling is low
 	alertAfter    = 15 * time.Minute // undelivered this long: tell AJUDA_ALERT_TO
 )
 
@@ -39,14 +42,19 @@ type spoolRecord struct {
 }
 
 type spool struct {
-	dir string
-	mu  sync.Mutex
+	dir     string
+	mu      sync.Mutex
+	maxPend int
+	maxHeld int
 }
+
+// errHeldFull: the held folder is at its ceiling.
+var errHeldFull = errors.New("held requests at their ceiling")
 
 var spoolName = regexp.MustCompile(`^[0-9]{4}-[0-9A-F]{6}\.json$`)
 
 func newSpool(dataDir string) (*spool, error) {
-	s := &spool{dir: dataDir}
+	s := &spool{dir: dataDir, maxPend: maxSpoolFiles, maxHeld: maxHeldFiles}
 	for _, d := range []string{"pending", "held"} {
 		if err := os.MkdirAll(filepath.Join(dataDir, d), 0o700); err != nil {
 			return nil, err
@@ -80,12 +88,14 @@ func (s *spool) list(folder string) []string {
 func (s *spool) put(r formRequest, held bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.list("pending"))+len(s.list("held")) >= maxSpoolFiles {
-		return errors.New("spool full")
-	}
 	folder := "pending"
 	if held {
+		if len(s.list("held")) >= s.maxHeld {
+			return errHeldFull
+		}
 		folder = "held"
+	} else if len(s.list("pending")) >= s.maxPend {
+		return errors.New("spool full")
 	}
 	return s.write(folder, &spoolRecord{Req: r})
 }
@@ -287,6 +297,16 @@ func (s *server) alertHeld() {
 		return
 	}
 	go s.alert(context.Background(), "pedidos retidos", "Chegaram mais pedidos do que o limite por hora. Os que passaram do limite estão retidos no disco, sem ir para a equipe, até alguém do conselho liberar no painel (Equipe > Retidos).")
+}
+
+// alertHeldFull tells, at most once an hour, that the held folder is full and the form is
+// refusing what goes over the budget.
+func (s *server) alertHeldFull() {
+	if !s.heldFullAlerted.allow("*") {
+		return
+	}
+	go s.alert(context.Background(), "limite de pedidos retidos atingido", fmt.Sprintf(
+		"Há %d pedidos retidos no disco, o limite. Enquanto alguém do conselho não liberar ou descartar os retidos no painel (Equipe > Retidos), o formulário recusa os pedidos que passam do limite por hora (os que cabem no limite continuam chegando). Pode ser uma enxurrada de pedidos.", s.spool.maxHeld))
 }
 
 // alert goes to AJUDA_ALERT_TO by e-mail and to Mattermost. It never carries a request's text.

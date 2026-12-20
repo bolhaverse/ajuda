@@ -51,6 +51,9 @@ CREATE TABLE audit (
 );
 CREATE INDEX audit_conv ON audit (conv_id, at);
 CREATE INDEX audit_at ON audit (at);
+`}, {Name: "ajuda-2", SQL: `
+-- where a change came from: api:<token id> for the API, empty for the panel and the jobs
+ALTER TABLE audit ADD COLUMN via text NOT NULL DEFAULT '';
 `}}
 
 type store struct{ db *sql.DB }
@@ -225,20 +228,22 @@ func (s *store) setDMOff(ctx context.Context, acct string, off bool) error {
 	return err
 }
 
-func (s *store) audit(ctx context.Context, acct string, conv int, action, detail string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO audit (acct, conv_id, action, detail) VALUES ($1,$2,$3,$4)`, acct, conv, action, detail)
+// audit records a change; via is api:<token id> for the API, empty for the panel and the jobs.
+func (s *store) audit(ctx context.Context, acct, via string, conv int, action, detail string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO audit (acct, via, conv_id, action, detail) VALUES ($1,$2,$3,$4,$5)`, acct, via, conv, action, detail)
 	return err
 }
 
 type auditRow struct {
 	At     time.Time
 	Acct   string
+	Via    string
 	Action string
 	Detail string
 }
 
 func (s *store) auditFor(ctx context.Context, conv int) ([]auditRow, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT at, acct, action, detail FROM audit WHERE conv_id=$1 ORDER BY at`, conv)
+	rows, err := s.db.QueryContext(ctx, `SELECT at, acct, via, action, detail FROM audit WHERE conv_id=$1 ORDER BY at, id`, conv)
 	if err != nil {
 		return nil, err
 	}
@@ -246,7 +251,7 @@ func (s *store) auditFor(ctx context.Context, conv int) ([]auditRow, error) {
 	var out []auditRow
 	for rows.Next() {
 		var r auditRow
-		if err := rows.Scan(&r.At, &r.Acct, &r.Action, &r.Detail); err != nil {
+		if err := rows.Scan(&r.At, &r.Acct, &r.Via, &r.Action, &r.Detail); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

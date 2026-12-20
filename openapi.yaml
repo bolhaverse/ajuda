@@ -12,9 +12,10 @@ info:
 
     - **personal**: a team member makes it on /api-docs (1, 7 or 30 days). It acts as them:
       the boxes their role on the team list sees, their name in FreeScout and in the log. It
-      stops working when they leave the team list.
-    - **service**: made on the server with `ajuda token add <name> [--days N] [--scope S]...`,
-      one per consumer, named after it.
+      answers 403 when they leave the team list (and is deleted at the next sync) and 503 while
+      the team list has not been refreshed from bolha.us for 2 hours.
+    - **service**: made on the server with `ajuda token add <name> --days N [--scope S]...`
+      (1 to 365 days), one per consumer, named after it.
 
     **Scopes** (a personal token has read and conversations:write; its boxes come from the
     member's role). `read` (a token made without scopes has it): the general box. `boxes:all`:
@@ -79,6 +80,7 @@ paths:
                   expires: { type: [string, "null"], format: date-time }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /api/v1/conversations:
     get:
       summary: Conversations of one box, most recently updated first.
@@ -276,6 +278,7 @@ components:
                 properties:
                   at: { $ref: "#/components/schemas/Time" }
                   acct: { type: string, description: "team member, sistema-ajuda or token:<name>" }
+                  via: { type: string, description: "api:<token id> for a change through the API; empty for the panel and the jobs" }
                   action: { type: string }
                   detail: { type: string }
     Health:
