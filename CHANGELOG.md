@@ -2,6 +2,10 @@
 
 All notable changes to ajuda. Versions follow [SemVer](https://semver.org/).
 
+## 1.1.1 — 2026-12-20
+
+- What is known from outside is one card per line instead of three columns. Each card says it in one line at the top (no breaches, 4 reports, registered 6 years ago, a parked domain), in green, yellow or red, with the details beside it; reputation is a table with the IP and the e-mail side by side.
+
 ## 1.1.0 — 2026-12-19
 
 - **New, optional settings: `AJUDA_IP_INFO`, `AJUDA_BREACHES`, `AJUDA_REPUTATION`, `AJUDA_DOMAINS` and `AJUDA_HIBP_KEY`, `AJUDA_ABUSEIPDB_KEY`, `AJUDA_CLEANTALK_KEY`.**

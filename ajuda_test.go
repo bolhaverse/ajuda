@@ -708,7 +708,8 @@ func TestConversationLookups(t *testing.T) {
 	}
 	_, body := h.do(c, "GET", "/c/"+itoa(id), nil)
 	for _, want := range []string{"Quem pediu", `class="card lk lk-origin"`, "Campo Grande, MS, BR", "&lt;b&gt;Claro&lt;/b&gt;",
-		`class="card lk lk-domain"`, "2026-12-10 · 9 dias de registro", "Registrar X", "✓ 127.0.0.1"} {
+		`class="card lk lk-domain"`, "2026-12-10 · 9 dias de registro", "Registrar X", "✓ 127.0.0.1",
+		`class="lk-verdict v-warn">registrado há 9 dias`, `class="lk-verdict v-info">Campo Grande, MS, BR`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}

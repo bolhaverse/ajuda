@@ -216,6 +216,7 @@ type convView struct {
 	Breaches []lookup.Breach
 	Rep      []lookup.Rep
 	Domain   *lookup.Domain
+	Sum      summaries // the one-line verdict of each card
 }
 
 type threadView struct {
@@ -282,6 +283,7 @@ func (s *server) handleConv(w http.ResponseWriter, r *http.Request) {
 			email = c.Customer.Email
 		}
 		v.Origin, v.Breaches, v.Rep, v.Domain = s.enrich(ctx, ip, email)
+		v.Sum = summarize(v.Origin, v.Breaches, v.Rep, v.Domain)
 	}
 	if v.Audit, err = s.store.auditFor(ctx, c.ID); err != nil {
 		log.Printf("panel: audit %d: %v", c.ID, err)
