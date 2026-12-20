@@ -62,45 +62,85 @@ conversation in a box someone can't see answers 404, and no notice about it reac
 
 ## API
 
-A JSON API for scripts and agents, on goweb's API standard
-([decision 0004](docs/decisions/0004-api-tokens.md)); the contract is at
-[`/api/v1/openapi.json`](openapi.yaml) and `/api-docs` documents it for people, always,
-signed in or not. Tokens only, sent as `Authorization: Bearer`; no session reaches the API.
+Everything the panel does is in the JSON API, under `/api/v1` on ajuda's own address, on goweb's
+API standard ([decision 0004](docs/decisions/0004-api-tokens.md)).
 
-- **Personal** ([decision 0005](docs/decisions/0005-personal-tokens.md)): signed in on the
-  team, make, list and revoke your own on `/api-docs` (1, 7 or 30 days; read, plus
-  `conversations:write` if you tick it). It acts as you: your role's boxes, your name in
-  FreeScout and in the log; leaving the team ends it.
-- **Service**: made on the server, one per consumer, acting as the system user:
+### Getting a token
+
+Open **API** in the team's menu (`/api-docs`). The page documents every route from the contract,
+always, signed in or not. Signed in on the team, the same page makes a token (`ajuda_...`, with a
+name you pick), shows it once, and lists and revokes your own tokens. Send it as
+`Authorization: Bearer ajuda_...`. Cookies never reach the API.
+
+There are two kinds of token:
+- **Personal** ([decision 0005](docs/decisions/0005-personal-tokens.md)): made on `/api-docs`,
+  for 1, 7 or 30 days. It can read, plus `conversations:write` if you tick it. It acts as you: your
+  role's boxes, and your name in FreeScout and in the log. Leaving the team list ends it.
+- **Service**: made on the server, one per consumer. It acts as the system user and shows in the
+  log as `token:<name>`:
 
 ```sh
-docker exec ajuda /ajuda token add claude --days 90 --scope read --scope conversations:write
+docker exec ajuda /ajuda token add backup --days 90 --scope read
 docker exec ajuda /ajuda token list
 docker exec ajuda /ajuda token revoke <id>
 ```
 
 | Scope | Lets the token |
 |---|---|
-| `read` (the default) | read the general box: queue, conversations, form data, log |
-| `boxes:all` | read and change the council and founder boxes too |
+| `read` (every token) | read the boxes its owner sees (the general box for a service token): queue, conversations, form data, log |
+| `boxes:all` | service tokens only: read and change the council and founder boxes too |
 | `conversations:write` | add notes, reply (FreeScout e-mails it) and change the status |
 
-| Route | What |
+### Endpoints
+
+| | |
 |---|---|
-| `GET /api/v1/health` | database, FreeScout and spool |
-| `GET /api/v1/me` | the token, its scopes and boxes |
-| `GET /api/v1/conversations?box=&status=open\|closed&limit=&offset=` | one box's conversations |
-| `GET /api/v1/conversations/{id}` | messages, the form's private part, the log |
-| `POST /api/v1/conversations/{id}/notes` | `{"text"}` |
-| `POST /api/v1/conversations/{id}/replies` | `{"text", "status", "dm"}` |
-| `POST /api/v1/conversations/{id}/status` | `{"status"}` |
+| `GET /api/v1/openapi.json` | The contract (OpenAPI 3.1), public; `/api-docs` shows it for people |
+| `GET /api/v1/health` | Health in goweb's standard format (database, FreeScout, spool) |
+| `GET /api/v1/me` | Who the token acts as (`kind`, `acct`, `role`), its scopes, boxes and expiry |
+| `GET /api/v1/conversations?box=&status=open\|closed&limit=&offset=` | One box's conversations, newest first |
+| `GET /api/v1/conversations/{id}` | Messages, the form's private part, the log |
+| `POST /api/v1/conversations/{id}/notes` | Internal note: `{"text"}` |
+| `POST /api/v1/conversations/{id}/replies` | Reply to the requester (FreeScout e-mails it): `{"text", "status", "dm"}` |
+| `POST /api/v1/conversations/{id}/status` | `{"status"}`: `active`, `pending` or `closed` |
+
+A conversation in a box the token can't see answers 404, as if it didn't exist. A personal token's
+reply takes the conversation if nobody holds it.
+
+### Errors
+
+Errors come as `{"error": "code", "message": "..."}` (goweb's standard body; programs read
+`error`, the message is for people). Every answer carries `version`. An unknown path under
+`/api/` answers a JSON 404 (405 for a wrong method).
+
+| Status | Code | |
+|---|---|---|
+| 400 | `bad_json`, `bad_parameter` | Body not JSON, or a query parameter out of range |
+| 401 | `unauthorized` | No token, or it ended or was revoked |
+| 403 | `forbidden` | Missing scope, or the token's owner left the team list |
+| 404 | `not_found` | No such conversation, or in a box the token can't see |
+| 422 | `invalid` | The body parsed but a field is wrong; `fields` says which |
+| 429 | `too_many_attempts` | Too many bad tokens in a row |
+| 503 | `unavailable` | FreeScout or the database didn't answer; try again |
+
+### Examples
 
 ```sh
-curl -s -H "Authorization: Bearer $TOKEN" "https://ajuda.bolha.us/api/v1/conversations?status=open"
-```
+TOKEN=ajuda_...             # from /api-docs, kept in your vault
+API=https://ajuda.example.social/api/v1
 
-A conversation in a box the token can't see answers 404. Changes show in FreeScout as the system
-user and in the log as `token:<name>`.
+curl -s -H "Authorization: Bearer $TOKEN" $API/me
+curl -s -H "Authorization: Bearer $TOKEN" "$API/conversations?status=open"
+curl -s -H "Authorization: Bearer $TOKEN" $API/conversations/123
+
+# internal note for the team
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"text": "Same person as #98."}' $API/conversations/123/notes
+
+# reply to the requester and wait for their answer
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"text": "Thanks, we are looking into it.", "status": "pending"}' $API/conversations/123/replies
+```
 
 ## Install
 
