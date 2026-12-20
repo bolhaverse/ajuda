@@ -7,16 +7,18 @@ engine behind it (conversations, the `ajuda@` mailbox, history), never seen by a
 
 ## Contents
 
-- [What it does](#what-it-does)
+- [How it works](#how-it-works)
 - [Who sees what](#who-sees-what)
-- [Notices](#notices)
-- [API](#api)
 - [Install](#install)
+- [API](#api)
+- [Notices](#notices)
 - [Architecture](#architecture)
 - [Testing and security](#testing-and-security)
+- [Development](#development)
+- [Versions](#versions)
 - [License](#license)
 
-## What it does
+## How it works
 
 **The form** (`/`): topic, message and how to reach the person (e-mail required; Mastodon and
 WhatsApp optional). Every request becomes a FreeScout conversation; the answer goes to the
@@ -50,97 +52,6 @@ conversations, and everything ajuda kept about them, are deleted after a year.
 
 Decided by ajuda alone ([decision 0003](docs/decisions/0003-authorization-in-ajuda.md)): a
 conversation in a box someone can't see answers 404, and no notice about it reaches them.
-
-## Notices
-
-| Who | When | How |
-|---|---|---|
-| The team (who can see the box) | new conversation; a reply when nobody holds it | e-mail (always) and DM (unless turned off) |
-| Whoever holds the conversation | the requester replied; someone took it over | the same |
-| Mattermost | new conversation in the general box | channel webhook |
-| `AJUDA_ALERT_TO` | the spool is stuck for 15 minutes; requests are being held | e-mail and Mattermost, without request text |
-
-## API
-
-Everything the panel does is in the JSON API, under `/api/v1` on ajuda's own address, on goweb's
-API standard ([decision 0004](docs/decisions/0004-api-tokens.md)).
-
-### Getting a token
-
-Open **API** in the team's menu (`/api-docs`). The page documents every route from the contract,
-always, signed in or not. Signed in on the team, the same page makes a token (`ajuda_...`, with a
-name you pick), shows it once, and lists and revokes your own tokens. Send it as
-`Authorization: Bearer ajuda_...`. Cookies never reach the API.
-
-There are two kinds of token:
-- **Personal** ([decision 0005](docs/decisions/0005-personal-tokens.md)): made on `/api-docs`,
-  for 1, 7 or 30 days. It can read, plus `conversations:write` if you tick it. It acts as you: your
-  role's boxes, and your name in FreeScout and in the log. Leaving the team list ends it.
-- **Service**: made on the server, one per consumer. It acts as the system user and shows in the
-  log as `token:<name>`:
-
-```sh
-docker exec ajuda /ajuda token add backup --days 90 --scope read
-docker exec ajuda /ajuda token list
-docker exec ajuda /ajuda token revoke <id>
-```
-
-| Scope | Lets the token |
-|---|---|
-| `read` (every token) | read the boxes its owner sees (the general box for a service token): queue, conversations, form data, log |
-| `boxes:all` | service tokens only: read and change the council and founder boxes too |
-| `conversations:write` | add notes, reply (FreeScout e-mails it) and change the status |
-
-### Endpoints
-
-| | |
-|---|---|
-| `GET /api/v1/openapi.json` | The contract (OpenAPI 3.1), public; `/api-docs` shows it for people |
-| `GET /api/v1/health` | Health in goweb's standard format (database, FreeScout, spool) |
-| `GET /api/v1/me` | Who the token acts as (`kind`, `acct`, `role`), its scopes, boxes and expiry |
-| `GET /api/v1/conversations?box=&status=open\|closed&limit=&offset=` | One box's conversations, newest first |
-| `GET /api/v1/conversations/{id}` | Messages, the form's private part, the log |
-| `POST /api/v1/conversations/{id}/notes` | Internal note: `{"text"}` |
-| `POST /api/v1/conversations/{id}/replies` | Reply to the requester (FreeScout e-mails it): `{"text", "status", "dm"}` |
-| `POST /api/v1/conversations/{id}/status` | `{"status"}`: `active`, `pending` or `closed` |
-
-A conversation in a box the token can't see answers 404, as if it didn't exist. A personal token's
-reply takes the conversation if nobody holds it.
-
-### Errors
-
-Errors come as `{"error": "code", "message": "..."}` (goweb's standard body; programs read
-`error`, the message is for people). Every answer carries `version`. An unknown path under
-`/api/` answers a JSON 404 (405 for a wrong method).
-
-| Status | Code | |
-|---|---|---|
-| 400 | `bad_json`, `bad_parameter` | Body not JSON, or a query parameter out of range |
-| 401 | `unauthorized` | No token, or it ended or was revoked |
-| 403 | `forbidden` | Missing scope, or the token's owner left the team list |
-| 404 | `not_found` | No such conversation, or in a box the token can't see |
-| 422 | `invalid` | The body parsed but a field is wrong; `fields` says which |
-| 429 | `too_many_attempts` | Too many bad tokens in a row |
-| 503 | `unavailable` | FreeScout or the database didn't answer; try again |
-
-### Examples
-
-```sh
-TOKEN=ajuda_...             # from /api-docs, kept in your vault
-API=https://ajuda.example.social/api/v1
-
-curl -s -H "Authorization: Bearer $TOKEN" $API/me
-curl -s -H "Authorization: Bearer $TOKEN" "$API/conversations?status=open"
-curl -s -H "Authorization: Bearer $TOKEN" $API/conversations/123
-
-# internal note for the team
-curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"text": "Same person as #98."}' $API/conversations/123/notes
-
-# reply to the requester and wait for their answer
-curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"text": "Thanks, we are looking into it.", "status": "pending"}' $API/conversations/123/replies
-```
 
 ## Install
 
@@ -289,7 +200,11 @@ Change `AJUDA_IMAGE` in `.env` to the new release
 `docker compose up -d`. ajuda migrates its own tables at start. Upgrade FreeScout the same way
 with `FREESCOUT_IMAGE`, after reading its release notes.
 
-### What else
+### Settings
+
+Every setting is in [`ajuda.env.example`](ajuda.env.example), commented, and `docker-compose.yml`
+builds the database DSNs and FreeScout's address from `.env`.
+
 
 Optional: what is known about the requester from outside, on the conversation page while it is
 open (`AJUDA_IP_INFO`, `AJUDA_BREACHES`, `AJUDA_REPUTATION`, `AJUDA_DOMAINS` and the providers'
@@ -311,6 +226,97 @@ Coming from the 0.x form: run `ajuda -import-v0 /data/requests.jsonl` inside the
 the same variables. It brings the old requests in once, closed and with their dates, and FreeScout
 e-mails nobody. Running it again skips what is already there.
 
+## API
+
+Everything the panel does is in the JSON API, under `/api/v1` on ajuda's own address, on goweb's
+API standard ([decision 0004](docs/decisions/0004-api-tokens.md)).
+
+### Getting a token
+
+Open **API** in the team's menu (`/api-docs`). The page documents every route from the contract,
+always, signed in or not. Signed in on the team, the same page makes a token (`ajuda_...`, with a
+name you pick), shows it once, and lists and revokes your own tokens. Send it as
+`Authorization: Bearer ajuda_...`. Cookies never reach the API.
+
+There are two kinds of token:
+- **Personal** ([decision 0005](docs/decisions/0005-personal-tokens.md)): made on `/api-docs`,
+  for 1, 7 or 30 days. It can read, plus `conversations:write` if you tick it. It acts as you: your
+  role's boxes, and your name in FreeScout and in the log. Leaving the team list ends it.
+- **Service**: made on the server, one per consumer. It acts as the system user and shows in the
+  log as `token:<name>`:
+
+```sh
+docker exec ajuda /ajuda token add backup --days 90 --scope read
+docker exec ajuda /ajuda token list
+docker exec ajuda /ajuda token revoke <id>
+```
+
+| Scope | Lets the token |
+|---|---|
+| `read` (every token) | read the boxes its owner sees (the general box for a service token): queue, conversations, form data, log |
+| `boxes:all` | service tokens only: read and change the council and founder boxes too |
+| `conversations:write` | add notes, reply (FreeScout e-mails it) and change the status |
+
+### Endpoints
+
+| | |
+|---|---|
+| `GET /api/v1/openapi.json` | The contract (OpenAPI 3.1), public; `/api-docs` shows it for people |
+| `GET /api/v1/health` | Health in goweb's standard format (database, FreeScout, spool) |
+| `GET /api/v1/me` | Who the token acts as (`kind`, `acct`, `role`), its scopes, boxes and expiry |
+| `GET /api/v1/conversations?box=&status=open\|closed&limit=&offset=` | One box's conversations, newest first |
+| `GET /api/v1/conversations/{id}` | Messages, the form's private part, the log |
+| `POST /api/v1/conversations/{id}/notes` | Internal note: `{"text"}` |
+| `POST /api/v1/conversations/{id}/replies` | Reply to the requester (FreeScout e-mails it): `{"text", "status", "dm"}` |
+| `POST /api/v1/conversations/{id}/status` | `{"status"}`: `active`, `pending` or `closed` |
+
+A conversation in a box the token can't see answers 404, as if it didn't exist. A personal token's
+reply takes the conversation if nobody holds it.
+
+### Errors
+
+Errors come as `{"error": "code", "message": "..."}` (goweb's standard body; programs read
+`error`, the message is for people). Every answer carries `version`. An unknown path under
+`/api/` answers a JSON 404 (405 for a wrong method).
+
+| Status | Code | |
+|---|---|---|
+| 400 | `bad_json`, `bad_parameter` | Body not JSON, or a query parameter out of range |
+| 401 | `unauthorized` | No token, or it ended or was revoked |
+| 403 | `forbidden` | Missing scope, or the token's owner left the team list |
+| 404 | `not_found` | No such conversation, or in a box the token can't see |
+| 422 | `invalid` | The body parsed but a field is wrong; `fields` says which |
+| 429 | `too_many_attempts` | Too many bad tokens in a row |
+| 503 | `unavailable` | FreeScout or the database didn't answer; try again |
+
+### Examples
+
+```sh
+TOKEN=ajuda_...             # from /api-docs, kept in your vault
+API=https://ajuda.example.social/api/v1
+
+curl -s -H "Authorization: Bearer $TOKEN" $API/me
+curl -s -H "Authorization: Bearer $TOKEN" "$API/conversations?status=open"
+curl -s -H "Authorization: Bearer $TOKEN" $API/conversations/123
+
+# internal note for the team
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"text": "Same person as #98."}' $API/conversations/123/notes
+
+# reply to the requester and wait for their answer
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"text": "Thanks, we are looking into it.", "status": "pending"}' $API/conversations/123/replies
+```
+
+## Notices
+
+| Who | When | How |
+|---|---|---|
+| The team (who can see the box) | new conversation; a reply when nobody holds it | e-mail (always) and DM (unless turned off) |
+| Whoever holds the conversation | the requester replied; someone took it over | the same |
+| Mattermost | new conversation in the general box | channel webhook |
+| `AJUDA_ALERT_TO` | the spool is stuck for 15 minutes; requests are being held | e-mail and Mattermost, without request text |
+
 ## Architecture
 
 ```
@@ -331,6 +337,24 @@ Go, one binary, server-rendered pages without JavaScript, shared code from
 [AGENTS.md](AGENTS.md)). CI also runs betterleaks, govulncheck, trivy and the linters. Strict CSP
 with no inline code, CSRF on every form, signed webhooks, requester text defanged in every message.
 
+## Development
+
+```sh
+AJUDA_TEST_DB='postgres://postgres@127.0.0.1:5432/ajuda_test?sslmode=disable' go test -p 1 ./...
+```
+
+Tests that need PostgreSQL skip themselves without `AJUDA_TEST_DB`; they own that database, so
+point it at a throwaway one. [`AGENTS.md`](AGENTS.md) is the guide for changing ajuda, by hand or
+with a coding agent: the commands, a map of the code and the rules a change must keep, with the
+tests that guard each one.
+
+## Versions
+
+`X.Y.Z-BUILD`: `X.Y.Z` in `VERSION`, `BUILD` the pipeline number. The image is
+`registry.gutocarvalho.net/images/ajuda:X.Y.Z-BUILD` (public); pin that tag in production. What
+changed in each one: [CHANGELOG](CHANGELOG.md).
+
 ## License
 
 MIT.
+
