@@ -1,6 +1,6 @@
 # 0006. Config only from the environment
 
-- Status: Accepted
+- Status: Superseded by 0010
 - Date: 2026-12-21
 
 ## Context

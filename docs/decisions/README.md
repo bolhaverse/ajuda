@@ -12,3 +12,16 @@ don't need one.
 - Write it in the same commit as the change it explains, or before it.
 
 Small apps may never have more than [0001](0001-record-decisions.md). That is fine.
+
+## Index
+
+- [0001](0001-record-decisions.md) Record expensive decisions here
+- [0002](0002-freescout-hidden-engine.md) FreeScout as the hidden engine
+- [0003](0003-authorization-in-ajuda.md) Who sees what is decided by ajuda alone
+- [0004](0004-api-tokens.md) A JSON API with machine tokens only
+- [0005](0005-personal-tokens.md) Personal tokens that write, made on /api-docs
+- [0006](0006-config-from-env.md) Config only from the environment (superseded by 0010)
+- [0007](0007-postgresql-only.md) PostgreSQL only, no SQLite
+- [0008](0008-jobs-in-the-web-process.md) Background jobs in the web process, under a lock
+- [0009](0009-own-notifications.md) Own notifications, not goweb notify
+- [0010](0010-config-yaml-first.md) Settings in ajuda.yaml, over the environment for 1.x
