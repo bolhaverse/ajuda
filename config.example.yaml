@@ -1,0 +1,76 @@
+# ajuda.yaml — every setting of ajuda that is not a secret, in one file (docs/decisions/0010).
+# Copy it to ajuda.yaml and point AJUDA_CONFIG at it. Unknown keys are refused. Secrets are never
+# here: a key ending in _env names the variable that holds the value (leave it out and ajuda
+# reads the variable it always read, e.g. AJUDA_FREESCOUT_KEY).
+#
+# Always in the environment (ajuda.env.example): AJUDA_LISTEN, AJUDA_DATA_DIR, AJUDA_DB,
+# AJUDA_FREESCOUT_DB, AJUDA_CONFIG, AJUDA_SECRET, AJUDA_CLIENT_ID, AJUDA_CLIENT_SECRET and the
+# secret values. In 1.x a key left out of this file is still read from its AJUDA_* variable
+# (the file wins when both are set); the next major reads settings only from the file.
+#
+# ajuda reads the file again every 30 s. lang and en_hosts change at once; the rest waits for a
+# restart, and the log says which keys. A file that doesn't load is refused and the last good one
+# stays in use, across restarts too (kept in ajuda's database).
+
+# The public address, behind HTTPS (the sign-in callback is <base_url>/auth/callback).
+base_url: https://ajuda.example.social
+
+# The language when the browser asks for neither pt nor en (live).
+lang: pt
+
+# Hosts that default to English (live).
+en_hosts: [help.example.social]
+
+# The look: bolha (yellow) or gcn (red). VISUAL.md.
+family: bolha
+
+# Whose X-Forwarded-For is believed: your reverse proxy. [] = nobody's.
+trusted_proxies: [172.16.0.0/12]
+
+# The Mastodon instance: sign-in, the team list and the DMs.
+instance: https://example.social
+
+freescout:
+  url: http://freescout                     # the engine, inside the compose network
+  key_env: AJUDA_FREESCOUT_KEY              # the API key from FreeScout's API & Webhooks module
+  webhook_key_env: AJUDA_WEBHOOK_KEY        # md5 of FreeScout's APP_KEY + "webhook_key"
+  mailboxes:                                # the mailbox ids of the three boxes: all required, all different
+    general: 1
+    council: 2
+    founder: 3
+
+team:
+  # The instance's role names, exactly as the instance spells them. Every role listed signs in
+  # and sees the general box (=editor or =admin: ajuda treats both the same).
+  roles: [Owner=admin, Admin=admin, Moderator=editor]
+  council_roles: [Admin]                    # also see the council box (complaints about the team)
+  founder_roles: [Owner]                    # also see the founder box (complaints about the council)
+  staff_role_ids: [3, 2, 1]                 # ids of the team's roles: who gets notices
+  lookup_token_env: AJUDA_LOOKUP_TOKEN      # admin:read:accounts: the team list (required)
+
+notices:
+  alert_to: admin@example.social            # who hears when the spool is stuck or requests are held
+  dm_token_env: AJUDA_DM_TOKEN              # the @ajuda bot, write:statuses (unset: no DMs)
+  mattermost_webhook_env: AJUDA_MATTERMOST_WEBHOOK   # general box only (unset: off)
+  smtp:                                     # leave host out: no e-mail
+    host: smtp.example.social
+    port: 587
+    user: notices@example.social            # never the help mailbox FreeScout reads
+    from: ajuda <notices@example.social>    # never ajuda@: replies would become conversations
+    password_env: AJUDA_SMTP_PASSWORD
+
+jobs:
+  autoclose_days: 14                        # waiting on the requester this long: closed (0 = off)
+  retention_days: 365                       # closed this long: deleted (0 = off)
+
+# What is known about the requester (conversation page, open conversations only). [] = off. Say
+# in the privacy policy that the e-mail goes to the breach providers and its hash and the IP to
+# the reputation ones.
+lookups:
+  ip_info: https://ip.example.org           # an iptools service: where the IP is
+  breaches: [hibp, xon]                     # the e-mail in public breaches
+  reputation: [sfs, abuseipdb, cleantalk]   # spam/abuse reports
+  domains: [iptools]                        # the e-mail's domain (needs ip_info)
+  hibp_key_env: AJUDA_HIBP_KEY
+  abuseipdb_key_env: AJUDA_ABUSEIPDB_KEY
+  cleantalk_key_env: AJUDA_CLEANTALK_KEY

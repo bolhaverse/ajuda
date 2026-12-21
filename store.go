@@ -14,9 +14,11 @@ import (
 	"database/sql/driver"
 	"errors"
 	"log"
+	"slices"
 	"sort"
 	"time"
 
+	"gitlab.gutocarvalho.net/open/base/goweb/confkit"
 	"gitlab.gutocarvalho.net/open/base/goweb/pgkit"
 )
 
@@ -66,10 +68,15 @@ CREATE TABLE sync_state (
 );
 `}}
 
+// schema is the order the steps run in: ajuda's, then goweb-confkit-1 (1.5.0: the last good
+// ajuda.yaml, one row; it holds no secret, only settings and variable names). Steps only append:
+// a new ajuda step goes after confkit's, at the end, never in between.
+var schema = slices.Concat(migrations, confkit.PostgresMigrations)
+
 type store struct{ db *sql.DB }
 
 func openStore(dsn string) (*store, error) {
-	db, err := pgkit.Open(dsn, pgkit.Options{}, migrations...)
+	db, err := pgkit.Open(dsn, pgkit.Options{}, schema...)
 	if err != nil {
 		return nil, err
 	}

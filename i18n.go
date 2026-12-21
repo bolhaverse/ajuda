@@ -547,7 +547,7 @@ func (s *server) language(w http.ResponseWriter, r *http.Request) string {
 	if c, err := r.Cookie(langCookie); err == nil && translations[c.Value] != nil {
 		return c.Value
 	}
-	if isEnHost(s.cfg.enHosts, r.Host) {
+	if isEnHost(s.liveCfg().enHosts, r.Host) {
 		return "en"
 	}
 	for _, part := range strings.Split(r.Header.Get("Accept-Language"), ",") {
@@ -556,5 +556,5 @@ func (s *server) language(w http.ResponseWriter, r *http.Request) string {
 			return base
 		}
 	}
-	return s.cfg.lang
+	return s.liveCfg().lang
 }

@@ -68,8 +68,11 @@ type config struct {
 	auth          auth.Config
 }
 
-func env(key, fallback string) string {
-	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+func env(key, fallback string) string { return envFrom(os.Getenv, key, fallback) }
+
+// envFrom is env through get: the environment, or ajuda.yaml over it (config_file.go).
+func envFrom(get func(string) string, key, fallback string) string {
+	if v := strings.TrimSpace(get(key)); v != "" {
 		return v
 	}
 	return fallback
@@ -85,24 +88,30 @@ func list(s string) []string {
 	return out
 }
 
-func loadConfig() (config, error) {
+// loadConfig reads the settings from the environment alone (no AJUDA_CONFIG: 1.4 and earlier).
+func loadConfig() (config, error) { return loadConfigFrom(os.Getenv) }
+
+// loadConfigFrom reads and checks every setting through get: the environment, or ajuda.yaml's
+// values in front of it (decision 0010). Nothing below reads the environment directly.
+func loadConfigFrom(get func(string) string) (config, error) {
+	env := func(key, fallback string) string { return envFrom(get, key, fallback) }
 	c := config{
 		listen:      env("AJUDA_LISTEN", ":8080"),
 		lang:        env("AJUDA_LANG", "pt"),
 		family:      env("AJUDA_FAMILY", "bolha"),
 		enHosts:     list(env("AJUDA_EN_HOSTS", "help.bolha.us")),
 		dataDir:     env("AJUDA_DATA_DIR", "/data"),
-		dbURL:       os.Getenv("AJUDA_DB"),
+		dbURL:       get("AJUDA_DB"),
 		fsURL:       env("AJUDA_FREESCOUT_URL", "http://freescout"),
-		fsKey:       os.Getenv("AJUDA_FREESCOUT_KEY"),
-		fsDB:        os.Getenv("AJUDA_FREESCOUT_DB"),
+		fsKey:       get("AJUDA_FREESCOUT_KEY"),
+		fsDB:        get("AJUDA_FREESCOUT_DB"),
 		council:     list(env("AJUDA_COUNCIL_ROLES", "Sábios")),
 		founder:     list(env("AJUDA_FOUNDER_ROLES", "Fundador")),
 		instance:    strings.TrimRight(env("AJUDA_INSTANCE", "https://bolha.us"), "/"),
-		lookupToken: os.Getenv("AJUDA_LOOKUP_TOKEN"),
-		dmToken:     os.Getenv("AJUDA_DM_TOKEN"),
-		alertTo:     os.Getenv("AJUDA_ALERT_TO"),
-		mattermost:  os.Getenv("AJUDA_MATTERMOST_WEBHOOK"),
+		lookupToken: get("AJUDA_LOOKUP_TOKEN"),
+		dmToken:     get("AJUDA_DM_TOKEN"),
+		alertTo:     get("AJUDA_ALERT_TO"),
+		mattermost:  get("AJUDA_MATTERMOST_WEBHOOK"),
 		mailboxes:   map[box]int{},
 	}
 	if c.family != "bolha" && c.family != "gcn" {
@@ -114,14 +123,14 @@ func loadConfig() (config, error) {
 	if _, ok := translations[c.lang]; !ok {
 		return c, fmt.Errorf("AJUDA_LANG must be pt or en, got %q", c.lang)
 	}
-	secret := os.Getenv("AJUDA_SECRET")
+	secret := get("AJUDA_SECRET")
 	if len(secret) < 32 {
 		return c, errors.New("AJUDA_SECRET must have 32+ characters (it signs the sign-in cookies and the form)")
 	}
 	k := sha256.Sum256([]byte("ajuda-form\x00" + secret))
 	c.formKey = k[:]
 	var err error
-	if c.proxies, err = auth.ParseProxies(os.Getenv("AJUDA_TRUSTED_PROXIES")); err != nil {
+	if c.proxies, err = auth.ParseProxies(get("AJUDA_TRUSTED_PROXIES")); err != nil {
 		return c, fmt.Errorf("AJUDA_TRUSTED_PROXIES: %w", err)
 	}
 	if c.dbURL == "" {
@@ -133,12 +142,12 @@ func loadConfig() (config, error) {
 	if u, err := url.Parse(c.fsURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return c, fmt.Errorf("AJUDA_FREESCOUT_URL must be an http(s) URL, got %q", c.fsURL)
 	}
-	if wk := os.Getenv("AJUDA_WEBHOOK_KEY"); wk != "" {
+	if wk := get("AJUDA_WEBHOOK_KEY"); wk != "" {
 		c.webhookKey = []byte(wk)
 	}
 	for _, b := range boxes {
 		name := "AJUDA_MAILBOX_" + strings.ToUpper(string(b))
-		v := os.Getenv(name)
+		v := get(name)
 		if v == "" {
 			continue
 		}
@@ -178,9 +187,9 @@ func loadConfig() (config, error) {
 	if c.retentionDays, err = strconv.Atoi(env("AJUDA_RETENTION_DAYS", "365")); err != nil || c.retentionDays < 0 {
 		return c, errors.New("AJUDA_RETENTION_DAYS must be a number of days (0 turns it off)")
 	}
-	if h := os.Getenv("AJUDA_SMTP_HOST"); h != "" {
-		c.smtp = &mailer{host: h, port: env("AJUDA_SMTP_PORT", "587"), user: os.Getenv("AJUDA_SMTP_USER"),
-			password: os.Getenv("AJUDA_SMTP_PASSWORD"), from: env("AJUDA_SMTP_FROM", os.Getenv("AJUDA_SMTP_USER"))}
+	if h := get("AJUDA_SMTP_HOST"); h != "" {
+		c.smtp = &mailer{host: h, port: env("AJUDA_SMTP_PORT", "587"), user: get("AJUDA_SMTP_USER"),
+			password: get("AJUDA_SMTP_PASSWORD"), from: env("AJUDA_SMTP_FROM", get("AJUDA_SMTP_USER"))}
 		if strings.Contains(strings.ToLower(c.smtp.from), "ajuda@") {
 			return c, errors.New("AJUDA_SMTP_FROM must not be the ajuda@ mailbox: replies to team notices would become conversations")
 		}
@@ -188,18 +197,61 @@ func loadConfig() (config, error) {
 	// Lookups about the requester, all off unless set: AJUDA_IP_INFO (an iptools URL),
 	// AJUDA_BREACHES (hibp, xon), AJUDA_REPUTATION (sfs, abuseipdb, cleantalk) and
 	// AJUDA_DOMAINS (iptools); paid providers take their key from the environment.
-	c.lookups = lookup.Config{IPInfo: os.Getenv("AJUDA_IP_INFO"), Breaches: list(os.Getenv("AJUDA_BREACHES")),
-		Reputation: list(os.Getenv("AJUDA_REPUTATION")), Domains: list(os.Getenv("AJUDA_DOMAINS")),
-		HIBPKey: os.Getenv("AJUDA_HIBP_KEY"), AbuseIPDBKey: os.Getenv("AJUDA_ABUSEIPDB_KEY"), CleanTalkKey: os.Getenv("AJUDA_CLEANTALK_KEY")}
+	c.lookups = lookup.Config{IPInfo: get("AJUDA_IP_INFO"), Breaches: list(get("AJUDA_BREACHES")),
+		Reputation: list(get("AJUDA_REPUTATION")), Domains: list(get("AJUDA_DOMAINS")),
+		HIBPKey: get("AJUDA_HIBP_KEY"), AbuseIPDBKey: get("AJUDA_ABUSEIPDB_KEY"), CleanTalkKey: get("AJUDA_CLEANTALK_KEY")}
 	if err := c.lookups.Validate(); err != nil {
 		return c, fmt.Errorf("AJUDA_IP_INFO/BREACHES/REPUTATION/DOMAINS: %w", err)
 	}
-	c.auth, err = auth.FromEnv("AJUDA", os.Getenv, c.dataDir)
+	c.auth, err = auth.FromEnv("AJUDA", get, c.dataDir)
 	if err != nil {
 		return c, err
 	}
 	c.baseURL = strings.TrimRight(c.auth.BaseURL, "/")
 	return c, nil
+}
+
+// startConfig reads the settings and opens ajuda's database. Without AJUDA_CONFIG it is 1.4's
+// start: the environment alone, then the database. With it, the database first (AJUDA_DB is
+// only ever a variable: ajuda.yaml's last good copy lives there), then the file over the
+// environment (decision 0010).
+func startConfig() (config, *store, *configFile, error) {
+	path := strings.TrimSpace(os.Getenv("AJUDA_CONFIG"))
+	if path == "" {
+		cfg, err := loadConfig()
+		if err != nil {
+			return cfg, nil, nil, err
+		}
+		st, err := openStore(cfg.dbURL)
+		return cfg, st, nil, err
+	}
+	dsn := os.Getenv("AJUDA_DB")
+	if dsn == "" {
+		return config{}, nil, nil, errors.New("AJUDA_DB is required (postgres://ajuda:...@pg-kuma:5432/ajuda)")
+	}
+	st, err := openStore(dsn)
+	if err != nil {
+		return config{}, nil, nil, err
+	}
+	cf, err := openConfigFile(path, st)
+	if err != nil {
+		return config{}, nil, nil, err
+	}
+	f := cf.settings()
+	cfg, err := f.check(os.Getenv)
+	if err != nil { // the reloader accepted it a moment ago: only a racing environment gets here
+		return cfg, nil, nil, fmt.Errorf("AJUDA_CONFIG %s: %v", path, err)
+	}
+	if _, status := cf.rl.Current(); status.FromLastGood {
+		log.Printf("config: %s refused (%v): running on the last good copy", path, status.Err)
+	} else {
+		log.Printf("config: %s (%s), sets %s", path, status.Digest, strings.Join(f.keys(), ", "))
+	}
+	if left := f.envOnly(os.Getenv); len(left) > 0 {
+		log.Printf("config: still from the environment, not in the file: %s (move them to %s: the next major reads settings only from the file)",
+			strings.Join(left, ", "), path)
+	}
+	return cfg, st, cf, nil
 }
 
 // healthURL is where the container healthcheck finds the server. It follows AJUDA_LISTEN.
@@ -249,15 +301,11 @@ func main() {
 		}
 		return
 	}
-	cfg, err := loadConfig()
+	cfg, st, cf, err := startConfig()
 	if err != nil {
 		log.Fatal(err)
 	}
 	tmpl, err := parseTemplates()
-	if err != nil {
-		log.Fatal(err)
-	}
-	st, err := openStore(cfg.dbURL)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -284,6 +332,10 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if cf != nil {
+		go cf.rl.Run(ctx, configEvery, func(f fileSettings) { s.applyConfig(cf, f) },
+			func(err error) { log.Printf("config: new file refused, the last good one stays: %v", err) })
+	}
 	go s.deliveryLoop(ctx)
 	go s.eventLoop(ctx)
 	go s.jobsLoop(ctx)

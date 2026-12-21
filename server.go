@@ -23,6 +23,7 @@ import (
 
 type server struct {
 	cfg    config
+	live   liveValue // lang and en_hosts: a new ajuda.yaml changes them while running (config_file.go)
 	tmpl   *template.Template
 	store  *store
 	fs     *freescout
