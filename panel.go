@@ -547,6 +547,11 @@ func (s *server) handleReleaseHeld(w http.ResponseWriter, r *http.Request) {
 		s.renderError(w, r, http.StatusForbidden)
 		return
 	}
+	// parse first: a body over the limit must not fall through to "release" with no "do"
+	if err := r.ParseForm(); err != nil {
+		s.renderError(w, r, http.StatusBadRequest)
+		return
+	}
 	if r.PostFormValue("do") == "discard" {
 		n, err := s.spool.discardHeld()
 		if err != nil {

@@ -511,3 +511,27 @@ func TestRemovedMemberLosesSessions(t *testing.T) {
 		t.Errorf("the other member's panel: %d", code)
 	}
 }
+
+// A panel form over the limit is refused before anything reads it: an oversized release of the
+// held requests releases nothing (it used to read the body unlimited and fall through to
+// "release" when the form could not be parsed).
+func TestPanelFormBodyLimited(t *testing.T) {
+	h := newHarness(t)
+	h.s.global = newLimiter(0, time.Hour)
+	h.submit(h.validForm())
+	if len(h.spoolFiles("held")) != 1 {
+		t.Fatal("not held")
+	}
+	sab := h.client("bia", "Sábios")
+	big := url.Values{"do": {"keep"}, "pad": {strings.Repeat("x", maxForm)}}
+	if code, _ := h.do(sab, "POST", "/equipe/retidos", big); code != http.StatusBadRequest {
+		t.Errorf("oversized release: %d", code)
+	}
+	if len(h.spoolFiles("held")) != 1 {
+		t.Error("an oversized form released the held requests")
+	}
+	// the same form within the limit still works
+	if code, _ := h.do(sab, "POST", "/equipe/retidos", url.Values{}); code != http.StatusSeeOther {
+		t.Errorf("release: %d", code)
+	}
+}

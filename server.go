@@ -16,9 +16,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
-	"gitlab.gutocarvalho.net/open/bolha/ajuda/internal/relnotes"
 	"gitlab.gutocarvalho.net/open/base/goweb/auth"
 	"gitlab.gutocarvalho.net/open/base/goweb/lookup"
+	"gitlab.gutocarvalho.net/open/bolha/ajuda/internal/relnotes"
 )
 
 type server struct {
@@ -165,15 +165,17 @@ func (s *server) routes() http.Handler {
 		}
 	}
 	team := func(h http.HandlerFunc) http.Handler { return s.auth.Require(auth.Viewer, onTeam(h)) }
+	// every panel form is limited before CSRF reads it (CSRF parses the body only when the
+	// browser sends no Sec-Fetch-Site, so a handler must never be the first to read it unlimited)
 	act := func(h http.HandlerFunc) http.Handler {
-		return s.auth.Require(auth.Viewer, s.auth.CSRF(onTeam(h)))
+		return s.auth.Require(auth.Viewer, limitBody(s.auth.CSRF(onTeam(h))))
 	}
 	mux.Handle("GET /equipe", team(s.handleQueue))
 	mux.Handle("GET /equipe/preferencias", team(s.handlePrefs))
 	// the API page: public (it holds no data, so someone with a token reads the docs again);
 	// signed in on the team, it also makes and revokes the person's own tokens
 	mux.HandleFunc("GET /api-docs", s.handleAPIDocs)
-	mux.Handle("POST /api-docs", s.auth.CSRF(http.HandlerFunc(s.handleAPIDocs)))
+	mux.Handle("POST /api-docs", limitBody(s.auth.CSRF(http.HandlerFunc(s.handleAPIDocs))))
 	apidocs.Register(mux)
 	mux.Handle("GET /equipe/api", http.RedirectHandler("/api-docs", http.StatusMovedPermanently))
 	mux.Handle("POST /equipe/preferencias", act(s.handlePrefsSave))
@@ -218,6 +220,17 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 		h.Set("X-Robots-Tag", "noindex, nofollow")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// maxForm is the largest panel form body (a reply or a note is the biggest one).
+const maxForm = 64 << 10
+
+// limitBody caps the body of a panel form; handlers that need less set a lower cap themselves.
+func limitBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, maxForm)
 		next.ServeHTTP(w, r)
 	})
 }
