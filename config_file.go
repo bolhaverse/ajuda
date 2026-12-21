@@ -259,6 +259,19 @@ func parseConfigFile(data []byte) (fileSettings, error) {
 			fail(env, "empty (leave the key out to read "+env+")")
 			return
 		}
+		// a key reads its own variable or one outside ajuda's: never another AJUDA_* (a DSN,
+		// AJUDA_SECRET or another key's secret would go where this one's goes, maybe outside)
+		if *v != env && strings.HasPrefix(*v, "AJUDA_") {
+			errs = append(errs, fmt.Errorf("%s: %s is ajuda's own variable for something else; name %s or a variable outside AJUDA_*", k.key, *v, env))
+			return
+		}
+		for other, name := range f.alias {
+			if name == *v {
+				o, _ := keyOf(other)
+				errs = append(errs, fmt.Errorf("%s: %s is already named by %s; each secret needs its own variable", k.key, *v, o.key))
+				return
+			}
+		}
 		f.alias[env] = *v
 	}
 	str("AJUDA_BASE_URL", fc.BaseURL)

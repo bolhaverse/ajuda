@@ -1,7 +1,8 @@
 # ajuda.yaml — every setting of ajuda that is not a secret, in one file (docs/decisions/0010).
 # Copy it to ajuda.yaml and point AJUDA_CONFIG at it. Unknown keys are refused. Secrets are never
 # here: a key ending in _env names the variable that holds the value (leave it out and ajuda
-# reads the variable it always read, e.g. AJUDA_FREESCOUT_KEY).
+# reads the variable it always read, e.g. AJUDA_FREESCOUT_KEY). Another name must be outside
+# AJUDA_* and used by one key only.
 #
 # Always in the environment (ajuda.env.example): AJUDA_LISTEN, AJUDA_DATA_DIR, AJUDA_DB,
 # AJUDA_FREESCOUT_DB, AJUDA_CONFIG, AJUDA_SECRET, AJUDA_CLIENT_ID, AJUDA_CLIENT_SECRET and the

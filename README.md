@@ -220,7 +220,7 @@ copy `config.example.yaml`, mount it read-only in the container and point `AJUDA
   move.
 - Secrets stay in the environment: `AJUDA_SECRET`, `AJUDA_CLIENT_ID`/`AJUDA_CLIENT_SECRET`, both
   DSNs and the tokens and keys. A `*_env` key (e.g. `freescout.key_env`) can read one from another
-  variable. `AJUDA_LISTEN`, `AJUDA_DATA_DIR` and goweb's other sign-in variables stay there too.
+  variable, outside `AJUDA_*` and used by that key alone. `AJUDA_LISTEN`, `AJUDA_DATA_DIR` and goweb's other sign-in variables stay there too.
 - ajuda reads the file again every 30 s. `lang` and `en_hosts` change at once; any other change
   waits for a restart, and the log says which keys (`restart to apply ...`).
 - A file that doesn't load is refused and the last good one stays, across restarts too: its copy

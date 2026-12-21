@@ -109,17 +109,18 @@ func TestConfigFile(t *testing.T) {
 	}
 
 	secretish := "hunter2-SECRET"
-	for doc, want := range map[string]string{
-		"secret: abc\n":                                           "secret",          // a secret is not a setting: unknown key
-		"freescout:\n  key: abc\n":                                "key",             // at depth too
-		"lang: en\n---\nlang: pt\n":                               "more than one",   // one document
-		"lang: '  '\n":                                            "lang: empty",     // leave it out instead
-		"en_hosts: []\n":                                          "en_hosts: empty", // the variable can't say "none" either
-		"team:\n  roles: ['A,B']\n":                               "team.roles",      // one entry per item
-		"freescout:\n  key_env: " + secretish + "\n":              "freescout.key_env",
-		"freescout:\n  mailboxes: {general: " + secretish + "}\n": "unmarshal",
-		"notices:\n  smtp: {port: 70000}\n":                       "notices.smtp.port",
+	for _, tc := range []struct{ doc, want string }{
+		{"secret: abc\n", "secret"},                    // a secret is not a setting: unknown key
+		{"freescout:\n  key: abc\n", "key"},            // at depth too
+		{"lang: en\n---\nlang: pt\n", "more than one"}, // one document
+		{"lang: '  '\n", "lang: empty"},                // leave it out instead
+		{"en_hosts: []\n", "en_hosts: empty"},          // the variable can't say "none" either
+		{"team:\n  roles: ['A,B']\n", "team.roles"},    // one entry per item
+		{"freescout:\n  key_env: " + secretish + "\n", "freescout.key_env"},
+		{"freescout:\n  mailboxes: {general: " + secretish + "}\n", "unmarshal"},
+		{"notices:\n  smtp: {port: 70000}\n", "notices.smtp.port"},
 	} {
+		doc, want := tc.doc, tc.want
 		_, err := parseConfigFile([]byte(doc))
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v, want %q", doc, err, want)
@@ -129,18 +130,19 @@ func TestConfigFile(t *testing.T) {
 		}
 	}
 	// the variables' checks, in the file's words, without the value
-	for doc, want := range map[string]string{
-		"lang: " + secretish + "\n":                                        "lang must be",
-		"family: " + secretish + "\n":                                      "family must be",
-		"freescout:\n  url: " + secretish + "\n":                           "freescout.url must be",
-		"freescout:\n  mailboxes: {general: 0}\n":                          "freescout.mailboxes.general",
-		"freescout:\n  mailboxes: {founder: 1}\n":                          "both 1",
-		"team:\n  staff_role_ids: []\n  roles: [" + secretish + "=boss]\n": "team.roles",
-		"trusted_proxies: [" + secretish + "]\n":                           "trusted_proxies",
-		"jobs: {autoclose_days: -1}\n":                                     "jobs.autoclose_days must be",
-		"notices:\n  smtp: {host: smtp.x, from: ajuda@bolha.us}\n":         "notices.smtp.from",
-		"freescout:\n  key_env: AJUDA_NOT_SET\n":                           "AJUDA_NOT_SET is not set",
+	for _, tc := range []struct{ doc, want string }{
+		{"lang: " + secretish + "\n", "lang must be"},
+		{"family: " + secretish + "\n", "family must be"},
+		{"freescout:\n  url: " + secretish + "\n", "freescout.url must be"},
+		{"freescout:\n  mailboxes: {general: 0}\n", "freescout.mailboxes.general"},
+		{"freescout:\n  mailboxes: {founder: 1}\n", "both 1"},
+		{"team:\n  staff_role_ids: []\n  roles: [" + secretish + "=boss]\n", "team.roles"},
+		{"trusted_proxies: [" + secretish + "]\n", "trusted_proxies"},
+		{"jobs: {autoclose_days: -1}\n", "jobs.autoclose_days must be"},
+		{"notices:\n  smtp: {host: smtp.x, from: ajuda@bolha.us}\n", "notices.smtp.from"},
+		{"freescout:\n  key_env: NOT_SET_ANYWHERE\n", "NOT_SET_ANYWHERE is not set"},
 	} {
+		doc, want := tc.doc, tc.want
 		f, err := parseConfigFile([]byte(doc))
 		if err == nil {
 			_, err = f.check(mapEnv(fullEnv))
@@ -276,8 +278,8 @@ func TestReload(t *testing.T) {
 		t.Error("a refused file replaced the settings")
 	}
 	// a file the environment can't complete is refused too
-	write("freescout:\n  key_env: AJUDA_NOT_SET\n")
-	if _, err := cf.rl.Check(); err == nil || !strings.Contains(err.Error(), "AJUDA_NOT_SET") {
+	write("freescout:\n  key_env: NOT_SET_ANYWHERE\n")
+	if _, err := cf.rl.Check(); err == nil || !strings.Contains(err.Error(), "NOT_SET_ANYWHERE") {
 		t.Fatalf("file naming an unset variable: %v", err)
 	}
 
@@ -331,5 +333,44 @@ func TestStartConfig(t *testing.T) {
 	t.Setenv("AJUDA_DB", "")
 	if _, _, _, err := startConfig(); err == nil || !strings.Contains(err.Error(), "AJUDA_DB") {
 		t.Errorf("no AJUDA_DB with a file: %v", err)
+	}
+}
+
+// TestEnvAliasRefused: a *_env key names its own variable or a fresh one outside AJUDA_*, never
+// a DSN, AJUDA_SECRET or another key's secret (its value would go where this key's goes), and
+// two keys never share one variable.
+func TestEnvAliasRefused(t *testing.T) {
+	for _, tc := range []struct{ doc, want string }{
+		{"notices:\n  mattermost_webhook_env: AJUDA_DB\n", "notices.mattermost_webhook_env: AJUDA_DB"},
+		{"notices:\n  dm_token_env: AJUDA_FREESCOUT_DB\n", "notices.dm_token_env: AJUDA_FREESCOUT_DB"},
+		{"lookups:\n  hibp_key_env: AJUDA_SECRET\n", "lookups.hibp_key_env: AJUDA_SECRET"},
+		{"lookups:\n  hibp_key_env: AJUDA_CLIENT_SECRET\n", "AJUDA_CLIENT_SECRET"},
+		{"lookups:\n  cleantalk_key_env: AJUDA_FREESCOUT_KEY\n", "lookups.cleantalk_key_env: AJUDA_FREESCOUT_KEY"}, // another key's default
+		{"freescout:\n  key_env: SHARED\n  webhook_key_env: SHARED\n", "already named by freescout.key_env"},
+	} {
+		doc, want := tc.doc, tc.want
+		_, err := parseConfigFile([]byte(doc))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v, want %q", doc, err, want)
+		}
+	}
+	// its own default, or a fresh name, is fine and is what gets read
+	f, err := parseConfigFile([]byte("freescout:\n  key_env: AJUDA_FREESCOUT_KEY\n  webhook_key_env: FS_WEBHOOK\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := secretsOnly()
+	for k, v := range fullEnv {
+		env[k] = v
+	}
+	env["FS_WEBHOOK"] = "fresh-webhook-key"
+	c, err := f.check(mapEnv(env))
+	if err != nil || string(c.webhookKey) != "fresh-webhook-key" || c.fsKey != "fskey" {
+		t.Fatalf("own default and fresh name: %v", err)
+	}
+	// an unset fresh name: the error names the variable, never a value
+	delete(env, "FS_WEBHOOK")
+	if _, err := f.check(mapEnv(env)); err == nil || !strings.Contains(err.Error(), "FS_WEBHOOK is not set") {
+		t.Errorf("unset: %v", err)
 	}
 }

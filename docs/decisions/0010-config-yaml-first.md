@@ -25,7 +25,8 @@ in its decision 0007: the file goes in front of the variables.
   both DSNs (`AJUDA_DB` can't be named by the file: the file's last good copy lives in that
   database). The others (FreeScout key, webhook key, the two Mastodon tokens, the SMTP password,
   the Mattermost webhook, the lookup providers' keys) keep their variable, and a `*_env` key may
-  name another; a named variable must be set. Also only in the environment: `AJUDA_LISTEN`
+  name another: one outside `AJUDA_*` (so a key can't send a DSN, `AJUDA_SECRET` or another
+  key's secret where its own goes), not named by a second key, and set. Also only in the environment: `AJUDA_LISTEN`
   (the healthcheck reads it), `AJUDA_DATA_DIR` (`ajuda token` needs nothing else) and goweb's
   other sign-in variables (`AJUDA_AUTH`, `AJUDA_SESSION_TTL`, ...): sign-in is unchanged (0003).
 - **Reload every 30 s.** `lang` and `en_hosts` change at once. Everything else is built at start
