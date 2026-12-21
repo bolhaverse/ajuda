@@ -239,3 +239,39 @@ func TestConfig(t *testing.T) {
 		t.Error("AJUDA_SMTP_FROM=ajuda@ accepted")
 	}
 }
+
+// TestFamily: the look follows AJUDA_FAMILY (VISUAL.md): the accent and the "part of" link, on
+// the form and on an error page; a family that isn't bolha or gcn is refused at start.
+func TestFamily(t *testing.T) {
+	for fam, link := range map[string]string{"bolha": "https://bolha.io", "gcn": "https://gutocarvalho.net"} {
+		h := newHarnessWith(t, func(c *config) { c.family = fam })
+		c := h.client("", "")
+		for _, path := range []string{"/", "/no/such/page"} {
+			_, body := get(t, c, h.app.URL+path)
+			for _, want := range []string{`data-family="` + fam + `"`, `href="` + link + `"`} {
+				if !strings.Contains(body, want) {
+					t.Errorf("%s %s: page lacks %q", fam, path, want)
+				}
+			}
+		}
+	}
+	for k, v := range map[string]string{
+		"AJUDA_SECRET": strings.Repeat("s", 40), "AJUDA_DB": "postgres://x@y/z", "AJUDA_FREESCOUT_KEY": "k",
+		"AJUDA_MAILBOX_GENERAL": "1", "AJUDA_MAILBOX_COUNCIL": "2", "AJUDA_MAILBOX_FOUNDER": "3",
+		"AJUDA_LOOKUP_TOKEN": "t", "AJUDA_BASE_URL": "https://ajuda.example", "AJUDA_INSTANCE": "https://bolha.us",
+		"AJUDA_CLIENT_ID": "id", "AJUDA_CLIENT_SECRET": "sec", "AJUDA_ROLES": "Protetores=editor",
+	} {
+		t.Setenv(k, v)
+	}
+	if c, err := loadConfig(); err != nil || c.family != "bolha" {
+		t.Errorf("default family: %q %v", c.family, err)
+	}
+	t.Setenv("AJUDA_FAMILY", "gcn")
+	if c, err := loadConfig(); err != nil || c.family != "gcn" {
+		t.Errorf("AJUDA_FAMILY=gcn: %q %v", c.family, err)
+	}
+	t.Setenv("AJUDA_FAMILY", "blue")
+	if _, err := loadConfig(); err == nil {
+		t.Error("AJUDA_FAMILY=blue accepted")
+	}
+}
