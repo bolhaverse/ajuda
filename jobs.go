@@ -1,11 +1,18 @@
 package main
 
-// Background work, in the web process (one instance only):
+// Background work, in the web process (decision 0008):
 //   - staff: the team list from bolha.us, every 30 minutes, asked fresh each time (staff.go);
 //   - autoclose: a conversation waiting on the person who asked (pending) with no change for
 //     AJUDA_AUTOCLOSE_DAYS (14) is closed, with a note saying why (requirements of 2026-12-19);
 //   - retention: closed conversations older than AJUDA_RETENTION_DAYS (365) are deleted in
 //     FreeScout, with what ajuda kept about them; audit lines older than that go too.
+//
+// Autoclose and retention run under a PostgreSQL advisory lock, so two instances (a second
+// replica, or the old and the new container overlapping in a deploy) never run them at the
+// same time: two autocloses would each add their note to the same conversation. Each step is
+// safe to repeat afterwards (a closed conversation is no longer pending; a deleted one is a
+// 404, taken as done). The staff sync runs in every instance: it is idempotent and each one
+// keeps its own copy of when the list was last fresh.
 
 import (
 	"context"
@@ -40,6 +47,16 @@ func (s *server) jobsLoop(ctx context.Context) {
 func (s *server) housekeeping(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
+	release, ok, err := s.store.tryLock(ctx, housekeepingLock)
+	if err != nil {
+		log.Printf("housekeeping: skipped, no lock: %v", err)
+		return
+	}
+	if !ok {
+		log.Printf("housekeeping: skipped, another instance is running it")
+		return
+	}
+	defer release()
 	if err := s.autoclose(ctx, time.Now()); err != nil {
 		log.Printf("autoclose: %v", err)
 	}

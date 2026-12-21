@@ -11,7 +11,9 @@ package main
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
+	"log"
 	"sort"
 	"time"
 
@@ -323,3 +325,31 @@ func (s *store) pruneAudit(ctx context.Context, before time.Time) (int64, error)
 }
 
 func (s *store) ping(ctx context.Context) error { return s.db.PingContext(ctx) }
+
+// housekeepingLock is the PostgreSQL advisory lock key of the hourly housekeeping
+// (autoclose and retention): "ajuda-hk" as a number. Only one instance runs it at a time.
+const housekeepingLock int64 = 0x616a7564612d686b
+
+// tryLock takes a session advisory lock on its own connection, without waiting. ok is false
+// when another instance holds it. The lock goes with the connection, so a process that dies
+// mid-run frees it; release unlocks and returns the connection to the pool.
+func (s *store) tryLock(ctx context.Context, key int64) (release func(), ok bool, err error) {
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	if err := conn.QueryRowContext(ctx, `SELECT pg_try_advisory_lock($1)`, key).Scan(&ok); err != nil || !ok {
+		conn.Close()
+		return nil, false, err
+	}
+	return func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_unlock($1)`, key); err != nil {
+			// never hand a connection that may still hold the lock back to the pool
+			log.Printf("unlock %d: %v; connection dropped", key, err)
+			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+		}
+		conn.Close()
+	}, true, nil
+}
