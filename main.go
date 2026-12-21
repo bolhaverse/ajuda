@@ -338,7 +338,9 @@ func main() {
 	}
 	go s.deliveryLoop(ctx)
 	go s.eventLoop(ctx)
-	go s.jobsLoop(ctx)
+	go s.staffLoop(ctx)
+	jobsDone := make(chan struct{})
+	go func() { s.runner().Run(ctx); close(jobsDone) }()
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -351,6 +353,13 @@ func main() {
 		version, cfg.listen, cfg.smtp != nil, cfg.dmToken != "", cfg.mattermost != "", cfg.lookupToken != "", cfg.fsDB != "", len(cfg.webhookKey) > 0)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
+	}
+	// a housekeeping run sees the same cancelled context: give it a moment to record how it
+	// ended; one that doesn't is taken back by the next start once its lease is over
+	select {
+	case <-jobsDone:
+	case <-time.After(5 * time.Second):
+		log.Printf("shutdown: housekeeping still running; its job is retried after the lease")
 	}
 }
 

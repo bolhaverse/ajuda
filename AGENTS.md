@@ -25,7 +25,7 @@ docker build --build-arg BUILD=local -t ajuda:local .
 
 | File | What it holds |
 |---|---|
-| `main.go` | the settings and their checks (`loadConfigFrom`, every `AJUDA_*`), `startConfig`, `-healthcheck`, server, the three loops |
+| `main.go` | the settings and their checks (`loadConfigFrom`, every `AJUDA_*`), `startConfig`, `-healthcheck`, server, the loops (delivery, events, staff) and the jobs runner |
 | `config_file.go`, `config.example.yaml` | `ajuda.yaml` (decision 0010): `fileKeys` (key ↔ variable, secret, live), strict parse, the file over the environment, reload, last good copy |
 | `server.go` | the `server`, routes, security headers, panic recovery, `page`, rendering, `/healthz` |
 | `form.go` | the public form: categories (stable keys, box of each), validation, honeypot, time token, limiter, client IP |
@@ -38,8 +38,8 @@ docker build --build-arg BUILD=local -t ajuda:local .
 | `staff.go` | the team list from bolha.us (admin API), each member's FreeScout user, the narrow FreeScout DB grant |
 | `hooks.go` | FreeScout webhooks (signature, audience) and team notices |
 | `notify.go` | e-mail, Mastodon DM, Mattermost; `defang`, `qp` |
-| `jobs.go` | staff refresh, 14-day autoclose, 1-year retention |
-| `store.go` | ajuda's PostgreSQL: requests (private part), staff, audit; migrations |
+| `jobs.go`, `jobs_test.go` | staff refresh (30-min ticker); the `housekeeping` job (goweb `jobs.Runner` in the web process, decision 0011): 14-day autoclose, 1-year retention |
+| `store.go` | ajuda's PostgreSQL: requests (private part), staff, audit; migrations (ajuda's, then goweb confkit and jobs); the housekeeping lock |
 | `i18n.go` | every text in pt and en; language from `?lang=`, cookie, help.* host, Accept-Language |
 | `templates/`, `assets/` | pages; `style.css` is a copy from open/base/ui (never edit), `app.css` is ours |
 | `harness_test.go` | fake FreeScout, fake Mastodon, test database, signed-in clients |
@@ -97,6 +97,14 @@ docker build --build-arg BUILD=local -t ajuda:local .
     `<data dir>/sessions.json` (`TestRemovedMemberLosesSessions`, `TestLogoutEndsTheSession`).
 11. **Retention**: whatever ajuda stores about a request goes when the conversation goes
     (`forgetConversation`); a new table must join that.
+12. **Background work stays in the web process** (decision 0011): no worker container. The
+    spool delivery, the FreeScout events and the staff sync are loops in the web process (they
+    touch its disk, its memory and its session and token files); autoclose and retention are the
+    `housekeeping` job of a goweb `jobs.Runner` it starts, scheduled in the database. The job
+    takes `housekeepingLock` while a 1.4.x may still overlap a deploy, skipping (not failing)
+    when it is busy; a run stays well inside the lease, which is never renewed; a new database
+    runs the current slot only, never the missed ones (`TestHousekeepingRunsOnce`,
+    `TestFirstTickNoCatchUp`, `TestJobsFitTheLease`, `TestUpgradeFrom143`).
 
 ## Releasing
 

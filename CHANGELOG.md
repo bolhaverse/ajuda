@@ -4,7 +4,7 @@ All notable changes to ajuda. Versions follow [SemVer](https://semver.org/).
 
 ## 1.5.0 — 2026-12-21
 
-No setting to change: without `AJUDA_CONFIG` ajuda starts exactly as 1.4.3, from the environment. One table more in ajuda's database (`confkit_last_good`, migrated at start).
+No setting to change: without `AJUDA_CONFIG` ajuda starts exactly as 1.4.3, from the environment. Five tables more in ajuda's database (`confkit_last_good`, and `settings`, `settings_log`, `jobs`, `jobs_meta` for the housekeeping job), migrated at start.
 
 ### Added
 
@@ -15,6 +15,7 @@ No setting to change: without `AJUDA_CONFIG` ajuda starts exactly as 1.4.3, from
 
 - With a file, a key it sets wins over its `AJUDA_*` variable, and the variables still fill in what it leaves out. The start log lists them (`config: still from the environment, ...`). **Reading settings from the environment goes away in the next major:** by then every setting marked `[ajuda.yaml: key]` in `ajuda.env.example` must be in the file.
 - Decision 0006 (config only from the environment) is superseded by 0010.
+- **Autoclose and retention are a scheduled job** (decision 0011, superseding 0008): goweb's jobs runner, still inside the web process (no new container). They run every hour at minute 0; the schedule and each run's result (counts only) are in ajuda's database, table `jobs`. The first start runs the current hour once, with the same cutoffs as before (`jobs.autoclose_days`, `jobs.retention_days`), and never catches up on missed hours. While a 1.4.x container still overlaps the deploy, a run that finds it working records `skipped` and leaves the hour to it. The team list sync, the spool delivery and the FreeScout events don't change.
 
 ### Adopting the file
 

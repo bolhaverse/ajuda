@@ -44,7 +44,9 @@ demoted on bolha.us, or moved to a role outside `AJUDA_ROLES`, loses access with
 list (asked of bolha.us every 30 minutes, without a cache in between). Each person chooses whether to get DMs (`/equipe/preferencias`).
 
 **On its own**: a conversation waiting on the requester for 14 days is closed with a note; closed
-conversations, and everything ajuda kept about them, are deleted after a year.
+conversations, and everything ajuda kept about them, are deleted after a year. Both run every hour,
+at minute 0, as one job of the web process (goweb jobs: the schedule and each run's counts are in
+ajuda's database, table `jobs`; decision 0011).
 
 ## Who sees what
 

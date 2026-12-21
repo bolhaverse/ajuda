@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"gitlab.gutocarvalho.net/open/base/goweb/confkit"
+	"gitlab.gutocarvalho.net/open/base/goweb/jobs"
 	"gitlab.gutocarvalho.net/open/base/goweb/pgkit"
 )
 
@@ -68,19 +69,24 @@ CREATE TABLE sync_state (
 );
 `}}
 
-// schema is the order the steps run in: ajuda's, then goweb-confkit-1 (1.5.0: the last good
-// ajuda.yaml, one row; it holds no secret, only settings and variable names). Steps only append:
-// a new ajuda step goes after confkit's, at the end, never in between.
-var schema = slices.Concat(migrations, confkit.PostgresMigrations)
+// schema is the order the steps run in: ajuda's (ajuda-1..3, all 1.4.x had), then, from 1.5.0,
+// goweb-confkit-1 (the last good ajuda.yaml, one row; it holds no secret, only settings and
+// variable names) and goweb-jobs-1 (the housekeeping schedule and queue: settings, settings_log,
+// jobs, jobs_meta; decision 0011). Steps only append: a new step goes at the end, never in
+// between, and a released one is never edited.
+var schema = slices.Concat(migrations, confkit.PostgresMigrations, jobs.PostgresMigrations)
 
-type store struct{ db *sql.DB }
+type store struct {
+	db   *sql.DB
+	jobs *jobs.Store // the housekeeping schedule and queue (goweb jobs)
+}
 
 func openStore(dsn string) (*store, error) {
 	db, err := pgkit.Open(dsn, pgkit.Options{}, schema...)
 	if err != nil {
 		return nil, err
 	}
-	return &store{db: db}, nil
+	return &store{db: db, jobs: &jobs.Store{DB: db}}, nil
 }
 
 // requestMeta is the private part of a request made through the form.
@@ -333,8 +339,18 @@ func (s *store) pruneAudit(ctx context.Context, before time.Time) (int64, error)
 
 func (s *store) ping(ctx context.Context) error { return s.db.PingContext(ctx) }
 
-// housekeepingLock is the PostgreSQL advisory lock key of the hourly housekeeping
-// (autoclose and retention): "ajuda-hk" as a number. Only one instance runs it at a time.
+// lastJob is when a job of the kind was last queued for (zero: never), the Runner's LastRun.
+// The queue's own record: ajuda has no other.
+func (s *store) lastJob(ctx context.Context, kind string) (time.Time, error) {
+	var at sql.NullTime
+	err := s.db.QueryRowContext(ctx, `SELECT max(run_at) FROM jobs WHERE kind = $1`, kind).Scan(&at)
+	return at.Time, err
+}
+
+// housekeepingLock is the PostgreSQL advisory lock key of the housekeeping (autoclose and
+// retention): "ajuda-hk" as a number. Only one instance runs it at a time. 1.4.x's hourly ticker
+// takes the same key, so the job keeps it while an old container may overlap a deploy
+// (decision 0011).
 const housekeepingLock int64 = 0x616a7564612d686b
 
 // tryLock takes a session advisory lock on its own connection, without waiting. ok is false

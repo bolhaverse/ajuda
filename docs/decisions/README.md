@@ -22,6 +22,7 @@ Small apps may never have more than [0001](0001-record-decisions.md). That is fi
 - [0005](0005-personal-tokens.md) Personal tokens that write, made on /api-docs
 - [0006](0006-config-from-env.md) Config only from the environment (superseded by 0010)
 - [0007](0007-postgresql-only.md) PostgreSQL only, no SQLite
-- [0008](0008-jobs-in-the-web-process.md) Background jobs in the web process, under a lock
+- [0008](0008-jobs-in-the-web-process.md) Background jobs in the web process, under a lock (superseded by 0011)
 - [0009](0009-own-notifications.md) Own notifications, not goweb notify
 - [0010](0010-config-yaml-first.md) Settings in ajuda.yaml, over the environment for 1.x
+- [0011](0011-housekeeping-as-jobs.md) Housekeeping as goweb jobs, in the web process

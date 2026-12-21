@@ -415,7 +415,7 @@ func TestAutocloseAndRetention(t *testing.T) {
 	h.fs.convs[mustAtoi(gone)].UpdatedAt = time.Now().Add(-400 * 24 * time.Hour)
 	h.fs.mu.Unlock()
 	h.s.store.saveRequest(context.Background(), requestMeta{ConvID: mustAtoi(gone), FormID: "0101-AAAAAA", Box: boxFounder, Category: "team", CreatedAt: time.Now().Add(-400 * 24 * time.Hour)})
-	if err := h.s.autoclose(context.Background(), time.Now()); err != nil {
+	if _, err := h.s.autoclose(context.Background(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if h.fs.get(old).Status != statusClosed || h.fs.get(old).Embedded.Threads[0].Type != "note" {
@@ -427,7 +427,7 @@ func TestAutocloseAndRetention(t *testing.T) {
 	h.fs.mu.Lock()
 	h.fs.convs[mustAtoi(old)].UpdatedAt = time.Now()
 	h.fs.mu.Unlock()
-	if err := h.s.retention(context.Background(), time.Now()); err != nil {
+	if _, _, err := h.s.retention(context.Background(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if h.fs.get(gone) != nil || h.fs.get(old) == nil {
@@ -720,49 +720,5 @@ func TestConversationLookups(t *testing.T) {
 	n := asks.Load()
 	if _, body = h.do(c, "GET", "/c/"+itoa(id), nil); strings.Contains(body, "lk-origin") || asks.Load() != n {
 		t.Error("a closed conversation asks nothing outside")
-	}
-}
-
-// Housekeeping runs in one instance at a time: while another holds the lock (a second replica,
-// or the old container in a deploy), this one skips the round instead of adding a second
-// autoclose note; once the lock is free it runs, and a lock left by a dead process goes with
-// its connection.
-func TestHousekeepingRunsOnce(t *testing.T) {
-	h := newHarness(t)
-	ctx := context.Background()
-	old := itoa(h.fs.add(mbGeneral, "velho"))
-	h.fs.mu.Lock()
-	h.fs.convs[mustAtoi(old)].Status, h.fs.convs[mustAtoi(old)].Waiting.LatestReplyFrom = statusPending, "user"
-	h.fs.convs[mustAtoi(old)].UpdatedAt = time.Now().Add(-15 * 24 * time.Hour)
-	h.fs.mu.Unlock()
-	release, ok, err := h.s.store.tryLock(ctx, housekeepingLock)
-	if err != nil || !ok {
-		t.Fatalf("first lock: %v %v", ok, err)
-	}
-	if _, again, err := h.s.store.tryLock(ctx, housekeepingLock); err != nil || again {
-		t.Fatalf("the lock was taken twice: %v %v", again, err)
-	}
-	h.s.housekeeping(ctx)
-	if h.fs.get(old).Status != statusPending {
-		t.Fatal("housekeeping ran while another instance held the lock")
-	}
-	release()
-	h.s.housekeeping(ctx)
-	h.s.housekeeping(ctx) // a later round finds nothing more to do
-	c := h.fs.get(old)
-	notes := 0
-	for _, th := range c.Embedded.Threads {
-		if th.Type == "note" {
-			notes++
-		}
-	}
-	if c.Status != statusClosed || notes != 1 {
-		t.Errorf("after the lock: status %s, %d notes", c.Status, notes)
-	}
-	// the lock was given back: it can be taken again
-	if r, ok, err := h.s.store.tryLock(ctx, housekeepingLock); err != nil || !ok {
-		t.Errorf("lock not released: %v %v", ok, err)
-	} else {
-		r()
 	}
 }

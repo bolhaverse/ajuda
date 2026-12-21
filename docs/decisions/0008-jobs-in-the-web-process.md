@@ -1,6 +1,6 @@
 # 0008. Background jobs in the web process, under a lock
 
-- Status: Accepted
+- Status: Superseded by 0011
 - Date: 2026-12-21
 
 ## Context
