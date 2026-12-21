@@ -2,8 +2,13 @@
 
 All notable changes to ajuda. Versions follow [SemVer](https://semver.org/).
 
-## Unreleased
+## 1.4.3 — 2026-12-21
 
+No new setting.
+
+- **Panel forms have a size limit.** Every action on the panel refuses a form over 64 KiB before reading it; releasing the held requests in particular used to read up to 10 MB and, with a form it couldn't read, released them anyway. Now it answers 400 and keeps them held.
+- **Autoclose and retention run in one instance at a time.** When two ajudas overlap (the old and the new container during an upgrade), the second skips the hourly round instead of adding the "closed automatically" note twice to the same conversation. While ajuda's database is down the round waits for the next hour.
+- goweb v0.28.0 (it moved to `open/base/goweb`; no change in behaviour).
 - **Installing outside the bolhaverse:** `docker-compose.yml` now brings everything (ajuda, PostgreSQL and FreeScout, with the spool on a volume and the databases and roles made on first boot), and the README has the steps: the Mastodon instance (roles, Manage Users, the sign-in app, the @ajuda account and its two tokens, how to test them), FreeScout (the paid API & Webhooks module, mailboxes, webhook, webhook key, ajuda's narrow grant), the first start and upgrades. The settings split in two: `.env` for compose (passwords, FreeScout's address) and `ajuda.env` for the app, with neutral example values.
 
 ## 1.4.2 — 2026-12-20
