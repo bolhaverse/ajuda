@@ -27,7 +27,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
+	"gitlab.gutocarvalho.net/open/base/goweb/auth"
 )
 
 const (

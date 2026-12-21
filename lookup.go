@@ -4,7 +4,7 @@ import (
 	"context"
 	"sync"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/lookup"
+	"gitlab.gutocarvalho.net/open/base/goweb/lookup"
 )
 
 // enrich asks goweb's lookups about the requester, in parallel and within lookup.Timeout:

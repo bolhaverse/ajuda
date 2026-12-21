@@ -11,7 +11,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/apidocs"
+	"gitlab.gutocarvalho.net/open/base/goweb/apidocs"
 	"html/template"
 	"io"
 	"log"
@@ -27,8 +27,8 @@ import (
 	"time"
 	_ "time/tzdata" // distroless has no zoneinfo
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/lookup"
+	"gitlab.gutocarvalho.net/open/base/goweb/auth"
+	"gitlab.gutocarvalho.net/open/base/goweb/lookup"
 )
 
 //go:embed templates/*.html

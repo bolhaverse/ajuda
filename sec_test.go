@@ -22,7 +22,7 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
+	"gitlab.gutocarvalho.net/open/base/goweb/auth"
 )
 
 // postFrom sends the form straight to the handler as if from remote (no proxy in the way):

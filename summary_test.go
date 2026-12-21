@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/lookup"
+	"gitlab.gutocarvalho.net/open/base/goweb/lookup"
 )
 
 func TestSummarize(t *testing.T) {

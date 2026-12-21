@@ -8,7 +8,7 @@ package main
 import (
 	"slices"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
+	"gitlab.gutocarvalho.net/open/base/goweb/auth"
 )
 
 // A box is one FreeScout mailbox with its own audience (requirements of 2026-12-19):

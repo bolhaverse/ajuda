@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/lookup"
+	"gitlab.gutocarvalho.net/open/base/goweb/lookup"
 )
 
 func itoa(n int) string { return strconv.Itoa(n) }

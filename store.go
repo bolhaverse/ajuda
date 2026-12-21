@@ -15,7 +15,7 @@ import (
 	"sort"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/pgkit"
+	"gitlab.gutocarvalho.net/open/base/goweb/pgkit"
 )
 
 var migrations = []pgkit.Migration{{Name: "ajuda-1", SQL: `
