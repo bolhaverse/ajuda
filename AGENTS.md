@@ -2,7 +2,7 @@
 
 Notes for coding agents (and people) changing ajuda. The README says what it does and how to run
 it; this file says how to change it without breaking what the README promises. It follows the
-standard of open/gcn/go-app-template; read the decisions in `docs/decisions/` before undoing
+standard of open/base/go-app-template; read the decisions in `docs/decisions/` before undoing
 something that looks odd.
 
 Before a merge request, run `scripts/pre-pr.sh` (the pipeline's gates, locally, in Docker) and follow
@@ -40,7 +40,7 @@ docker build --build-arg BUILD=local -t ajuda:local .
 | `jobs.go` | staff refresh, 14-day autoclose, 1-year retention |
 | `store.go` | ajuda's PostgreSQL: requests (private part), staff, audit; migrations |
 | `i18n.go` | every text in pt and en; language from `?lang=`, cookie, help.* host, Accept-Language |
-| `templates/`, `assets/` | pages; `style.css` is a copy from open/gcn/ui (never edit), `app.css` is ours |
+| `templates/`, `assets/` | pages; `style.css` is a copy from open/base/ui (never edit), `app.css` is ours |
 | `harness_test.go` | fake FreeScout, fake Mastodon, test database, signed-in clients |
 | `ajuda_test.go`, `server_test.go` | behaviour and standard tests |
 | `sec_test.go` | regressions of the 2026-12-20 security review (form flood, tokens, team list) |

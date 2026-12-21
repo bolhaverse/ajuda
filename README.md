@@ -335,7 +335,7 @@ ajuda ──▶ PostgreSQL (private part of requests, staff, audit)
 
 Go, one binary, server-rendered pages without JavaScript, shared code from
 [goweb](https://gitlab.gutocarvalho.net/open/gcn/goweb) (sign-in, PostgreSQL) and the look from
-[open/gcn/ui](https://gitlab.gutocarvalho.net/open/gcn/ui). Why FreeScout and what ajuda keeps:
+[open/base/ui](https://gitlab.gutocarvalho.net/open/base/ui). Why FreeScout and what ajuda keeps:
 [decision 0002](docs/decisions/0002-freescout-hidden-engine.md).
 
 ## Testing and security
