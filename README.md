@@ -209,6 +209,25 @@ with `FREESCOUT_IMAGE`, after reading its release notes.
 Every setting is in [`ajuda.env.example`](ajuda.env.example), commented, and `docker-compose.yml`
 builds the database DSNs and FreeScout's address from `.env`.
 
+Since 1.5 the settings that are not secrets can live in one file instead,
+[`ajuda.yaml`](config.example.yaml) (decision [0010](docs/decisions/0010-config-yaml-first.md)):
+copy `config.example.yaml`, mount it read-only in the container and point `AJUDA_CONFIG` at it.
+
+- Unknown keys are refused, and errors name the key, never the value.
+- A key the file sets wins over its variable. In 1.x the variables still fill what the file leaves
+  out, and the start log lists them (`config: still from the environment, ...`); the next major
+  reads settings only from the file. Lines marked `[ajuda.yaml: key]` in `ajuda.env.example` can
+  move.
+- Secrets stay in the environment: `AJUDA_SECRET`, `AJUDA_CLIENT_ID`/`AJUDA_CLIENT_SECRET`, both
+  DSNs and the tokens and keys. A `*_env` key (e.g. `freescout.key_env`) can read one from another
+  variable. `AJUDA_LISTEN`, `AJUDA_DATA_DIR` and goweb's other sign-in variables stay there too.
+- ajuda reads the file again every 30 s. `lang` and `en_hosts` change at once; any other change
+  waits for a restart, and the log says which keys (`restart to apply ...`).
+- A file that doesn't load is refused and the last good one stays, across restarts too: its copy
+  is kept in ajuda's database.
+
+Without `AJUDA_CONFIG`, ajuda reads only the environment, as before.
+
 
 Optional: what is known about the requester from outside, on the conversation page while it is
 open (`AJUDA_IP_INFO`, `AJUDA_BREACHES`, `AJUDA_REPUTATION`, `AJUDA_DOMAINS` and the providers'

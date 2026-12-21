@@ -25,7 +25,8 @@ docker build --build-arg BUILD=local -t ajuda:local .
 
 | File | What it holds |
 |---|---|
-| `main.go` | config from env (`loadConfig`, all `AJUDA_*`), `-healthcheck`, server, the three loops |
+| `main.go` | the settings and their checks (`loadConfigFrom`, every `AJUDA_*`), `startConfig`, `-healthcheck`, server, the three loops |
+| `config_file.go`, `config.example.yaml` | `ajuda.yaml` (decision 0010): `fileKeys` (key ↔ variable, secret, live), strict parse, the file over the environment, reload, last good copy |
 | `server.go` | the `server`, routes, security headers, panic recovery, `page`, rendering, `/healthz` |
 | `form.go` | the public form: categories (stable keys, box of each), validation, honeypot, time token, limiter, client IP |
 | `spool.go` | requests waiting on local disk (pending/held), delivery to FreeScout, alerts |
@@ -72,8 +73,15 @@ docker build --build-arg BUILD=local -t ajuda:local .
 7. **Security headers on every response, nothing inline** (`TestSecurityHeadersEverywhere`,
    `TestPagesHaveNothingInline`); no internal error text on a page.
 8. **Both languages** for every text, e-mails and DMs included (`TestTextsInBothLanguages`).
-9. **Config only from env**, validated at start; secrets never in the repository, the image or
-   the logs.
+9. **Settings in `ajuda.yaml`, over the environment in 1.x** (decision 0010). Every setting goes
+   through `loadConfigFrom(get)`, which never reads the environment itself; without
+   `AJUDA_CONFIG` it is 1.4's start (`TestConfig`, `TestStartConfig`). A key the file sets
+   wins, the environment fills the rest (`TestFileOverEnv`). Secrets never in the file (only
+   `*_env` variable names), the repository, the image, an error or the logs. A new setting: a
+   `fileKeys` entry and a `fileConfig` field, checked in `loadConfigFrom`, in
+   `config.example.yaml` (`TestConfigFile` requires every key) and `ajuda.env.example`; live only
+   if nothing built at start holds it (`TestReload`). Migrations only append (`schema` in
+   `store.go`).
 10. **The API and its contract change together** (`TestAPISpecMatchesRoutes`); every API route
     is behind a token (`RequireBearer` or `RequireScope`), every route with an id goes through
     `apiLoad` (boxes by the token's actor, 404 otherwise) and every write through `apiWrite`

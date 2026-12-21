@@ -2,6 +2,27 @@
 
 All notable changes to ajuda. Versions follow [SemVer](https://semver.org/).
 
+## 1.5.0 — 2026-12-21
+
+No setting to change: without `AJUDA_CONFIG` ajuda starts exactly as 1.4.3, from the environment. One table more in ajuda's database (`confkit_last_good`, migrated at start).
+
+### Added
+
+- **Settings in one file, `ajuda.yaml`** (decision 0010). `AJUDA_CONFIG` names it; `config.example.yaml` has every key, commented. Unknown keys are refused, and an error names the key, never the value. Secrets stay in the environment; a `*_env` key (such as `freescout.key_env`) can read one from another variable.
+- **Reload.** ajuda reads the file again every 30 s. `lang` and `en_hosts` change at once; any other change waits for a restart, and the log says which keys. A file that doesn't load is refused, the log says why, and the last good one stays in use. Its copy is kept in the database, so a restart on a broken file starts on it.
+
+### Changed
+
+- With a file, a key it sets wins over its `AJUDA_*` variable, and the variables still fill in what it leaves out. The start log lists them (`config: still from the environment, ...`). **Reading settings from the environment goes away in the next major:** by then every setting marked `[ajuda.yaml: key]` in `ajuda.env.example` must be in the file.
+- Decision 0006 (config only from the environment) is superseded by 0010.
+
+### Adopting the file
+
+- Write `ajuda.yaml` from `config.example.yaml` with your current values: one key for each variable marked `[ajuda.yaml: ...]` in `ajuda.env.example`. Leave the secrets out.
+- Mount it read-only in the container (e.g. `/etc/ajuda/ajuda.yaml:/config/ajuda.yaml:ro`) and set `AJUDA_CONFIG=/config/ajuda.yaml`.
+- Restart and read the log: `config: <path> (<digest>), sets ...`, and no `still from the environment` line once every setting is in the file.
+- Then delete those variables from the env file, keeping `AJUDA_SECRET`, `AJUDA_CLIENT_ID`, `AJUDA_CLIENT_SECRET`, the DSNs, the tokens and keys, `AJUDA_LISTEN` and `AJUDA_DATA_DIR`.
+
 ## 1.4.3 — 2026-12-21
 
 No new setting.
