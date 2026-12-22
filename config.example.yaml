@@ -1,13 +1,13 @@
-# ajuda.yaml — every setting of ajuda that is not a secret, in one file (docs/decisions/0010).
-# Copy it to ajuda.yaml and point AJUDA_CONFIG at it. Unknown keys are refused. Secrets are never
-# here: a key ending in _env names the variable that holds the value (leave it out and ajuda
-# reads the variable it always read, e.g. AJUDA_FREESCOUT_KEY). Another name must be outside
-# AJUDA_* and used by one key only.
+# ajuda.yaml — every setting of ajuda that is not a secret, in one file (docs/decisions/0010 and
+# 0012). Copy it to ajuda.yaml and point AJUDA_CONFIG at it (required since 2.0). Unknown keys are
+# refused. Secrets are never here: a key ending in _env names the variable that holds the value
+# (leave it out and ajuda reads its own variable, e.g. AJUDA_FREESCOUT_KEY). Another name must be
+# outside AJUDA_* and used by one key only.
 #
-# Always in the environment (ajuda.env.example): AJUDA_LISTEN, AJUDA_DATA_DIR, AJUDA_DB,
+# The environment (ajuda.env.example) holds only AJUDA_LISTEN, AJUDA_DATA_DIR, AJUDA_DB,
 # AJUDA_FREESCOUT_DB, AJUDA_CONFIG, AJUDA_SECRET, AJUDA_CLIENT_ID, AJUDA_CLIENT_SECRET and the
-# secret values. In 1.x a key left out of this file is still read from its AJUDA_* variable
-# (the file wins when both are set); the next major reads settings only from the file.
+# secret values. A key left out of this file takes its default (or is refused when required);
+# never a variable: since 2.0 a setting set as a variable refuses the start.
 #
 # ajuda reads the file again every 30 s. lang and en_hosts change at once; the rest waits for a
 # restart, and the log says which keys. A file that doesn't load is refused and the last good one
@@ -32,7 +32,7 @@ trusted_proxies: [172.16.0.0/12]
 instance: https://example.social
 
 freescout:
-  url: http://freescout                     # the engine, inside the compose network
+  url: http://freescout.example.social      # the engine; with docker-compose.yml, http://<FREESCOUT_HOST of .env>
   key_env: AJUDA_FREESCOUT_KEY              # the API key from FreeScout's API & Webhooks module
   webhook_key_env: AJUDA_WEBHOOK_KEY        # md5 of FreeScout's APP_KEY + "webhook_key"
   mailboxes:                                # the mailbox ids of the three boxes: all required, all different

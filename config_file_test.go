@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -13,7 +14,8 @@ import (
 	"gitlab.gutocarvalho.net/open/base/goweb/confkit"
 )
 
-// fullEnv is a complete 1.4 environment: every setting a variable (what production runs on).
+// fullEnv is a complete 1.4 environment: every setting a variable. 2.0 refuses the settings in
+// the environment; it stays to prove sameFileYAML says the same as the variables did.
 var fullEnv = map[string]string{
 	"AJUDA_SECRET": strings.Repeat("s", 40), "AJUDA_DB": "postgres://x@y/z", "AJUDA_FREESCOUT_DB": "postgres://fs@y/freescout",
 	"AJUDA_CLIENT_ID": "id", "AJUDA_CLIENT_SECRET": "sec",
@@ -62,7 +64,28 @@ lookups:
 
 func mapEnv(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
 
-// secretsOnly is fullEnv without the settings the file can hold.
+// overSame is sameFileYAML with doc's keys over it: a whole file where only doc's keys differ (the
+// file must hold every required setting since 2.0).
+func overSame(t *testing.T, doc string) (fileSettings, error) {
+	t.Helper()
+	base, err := parseConfigFile([]byte(sameFileYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := parseConfigFile([]byte(doc))
+	if err != nil {
+		return f, err
+	}
+	for k, v := range f.vals {
+		base.vals[k] = v
+	}
+	for k, v := range f.alias {
+		base.alias[k] = v
+	}
+	return base, nil
+}
+
+// secretsOnly is fullEnv without the settings: the environment 2.0 runs on.
 func secretsOnly() map[string]string {
 	out := map[string]string{}
 	for k, v := range fullEnv {
@@ -136,6 +159,7 @@ func TestConfigFile(t *testing.T) {
 		{"freescout:\n  url: " + secretish + "\n", "freescout.url must be"},
 		{"freescout:\n  mailboxes: {general: 0}\n", "freescout.mailboxes.general"},
 		{"freescout:\n  mailboxes: {founder: 1}\n", "both 1"},
+		{"lookups:\n  domains: [iptools]\n  ip_info: " + secretish + "\n", "lookups.ip_info"},
 		{"team:\n  staff_role_ids: []\n  roles: [" + secretish + "=boss]\n", "team.roles"},
 		{"trusted_proxies: [" + secretish + "]\n", "trusted_proxies"},
 		{"jobs: {autoclose_days: -1}\n", "jobs.autoclose_days must be"},
@@ -143,9 +167,9 @@ func TestConfigFile(t *testing.T) {
 		{"freescout:\n  key_env: NOT_SET_ANYWHERE\n", "NOT_SET_ANYWHERE is not set"},
 	} {
 		doc, want := tc.doc, tc.want
-		f, err := parseConfigFile([]byte(doc))
+		f, err := overSame(t, doc)
 		if err == nil {
-			_, err = f.check(mapEnv(fullEnv))
+			_, err = f.check(mapEnv(secretsOnly()))
 		}
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v, want %q", doc, err, want)
@@ -156,10 +180,9 @@ func TestConfigFile(t *testing.T) {
 	}
 }
 
-// TestFileOverEnv: with no file the environment alone is 1.4's config; the same settings in the
-// file give the same config with only the secrets in the environment; and when both hold a
-// setting the file wins, the environment filling what the file leaves out (decision 0010).
-func TestFileOverEnv(t *testing.T) {
+// TestSameFileSameConfig: the 1.4 environment's settings, written as ajuda.yaml, give the same
+// config with only the secrets in the environment (the move to 2.0 changes nothing).
+func TestSameFileSameConfig(t *testing.T) {
 	fromEnv, err := loadConfigFrom(mapEnv(fullEnv))
 	if err != nil {
 		t.Fatal(err)
@@ -168,8 +191,8 @@ func TestFileOverEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(f.envOnly(mapEnv(fullEnv))) != 0 {
-		t.Errorf("sameFileYAML leaves out %v", f.envOnly(mapEnv(fullEnv)))
+	if len(f.keys()) != len(fileKeys)-9 { // every key but the nine *_env
+		t.Errorf("sameFileYAML sets %v", f.keys())
 	}
 	fromFile, err := f.check(mapEnv(secretsOnly()))
 	if err != nil {
@@ -181,30 +204,133 @@ func TestFileOverEnv(t *testing.T) {
 	if !reflect.DeepEqual(fromEnv.auth.Provider, fromFile.auth.Provider) {
 		t.Errorf("sign-in differs: %+v %+v", fromEnv.auth.Provider, fromFile.auth.Provider)
 	}
+}
 
-	// precedence: the file's keys win, the environment fills the rest
-	env := map[string]string{}
-	for k, v := range fullEnv {
-		env[k] = v
+// TestFileOnly: a setting comes from the file alone, never from the environment, even where the
+// file leaves the key out (its default, or the key is required); the secrets, the DSNs, the
+// listen address and the data dir still come from the environment (decision 0012).
+func TestFileOnly(t *testing.T) {
+	const sentinel = "from-the-environment-7f3a"
+	env := secretsOnly()
+	for _, k := range fileKeys {
+		if !k.secret {
+			env[k.env] = sentinel
+		}
 	}
-	env["AJUDA_LANG"], env["AJUDA_FAMILY"], env["AJUDA_LISTEN"] = "pt", "bolha", ":9000"
-	f, err = parseConfigFile([]byte("family: gcn\nfreescout:\n  key_env: FS_KEY_ELSEWHERE\njobs: {retention_days: 30}\n"))
+	env["AJUDA_LISTEN"], env["AJUDA_DATA_DIR"] = ":9000", "/srv/ajuda"
+	get := fileSettings{}.over(mapEnv(env))
+	for _, k := range fileKeys {
+		if got := get(k.env); !k.secret && got != "" {
+			t.Errorf("%s read from the environment", k.env)
+		} else if k.secret && got != fullEnv[k.env] {
+			t.Errorf("secret %s not read from the environment", k.env)
+		}
+	}
+	for _, n := range []string{"AJUDA_LISTEN", "AJUDA_DATA_DIR", "AJUDA_DB", "AJUDA_FREESCOUT_DB", "AJUDA_SECRET", "AJUDA_CLIENT_ID", "AJUDA_CLIENT_SECRET"} {
+		if get(n) != env[n] {
+			t.Errorf("%s not read from the environment", n)
+		}
+	}
+	// the file's own value; a renamed secret from its new variable
+	f, err := parseConfigFile([]byte("family: gcn\nfreescout:\n  key_env: FS_KEY_ELSEWHERE\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	env["FS_KEY_ELSEWHERE"] = "other-key"
-	c, err := f.check(mapEnv(env))
+	if get := f.over(mapEnv(env)); get("AJUDA_FAMILY") != "gcn" || get("AJUDA_LANG") != "" || get("AJUDA_FREESCOUT_KEY") != "other-key" {
+		t.Errorf("over: family %q lang %q", get("AJUDA_FAMILY"), get("AJUDA_LANG"))
+	}
+
+	// a file without a required key: the error names the key, not a variable 2.0 refuses
+	empty, err := parseConfigFile([]byte("{}\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.family != "gcn" || c.retentionDays != 30 || c.fsKey != "other-key" { // the file
-		t.Errorf("file did not win: family %q retention %d key from %v", c.family, c.retentionDays, c.fsKey == "other-key")
+	if _, err := empty.check(mapEnv(secretsOnly())); err == nil || !strings.Contains(err.Error(), "freescout.mailboxes.general is required") {
+		t.Errorf("empty file: %v", err)
 	}
-	if c.lang != "pt" || c.listen != ":9000" || c.autocloseDays != 7 || c.dmToken != "dm" { // the environment
-		t.Errorf("environment did not fill in: %+v", c)
+	f, _ = overSame(t, "")
+	delete(f.vals, "AJUDA_BASE_URL")
+	if _, err := f.check(mapEnv(secretsOnly())); err == nil || !strings.Contains(err.Error(), "base_url is required") {
+		t.Errorf("no base_url: %v", err)
 	}
-	if left := f.envOnly(mapEnv(env)); !slices.Contains(left, "AJUDA_LANG") || slices.Contains(left, "AJUDA_FAMILY") || slices.Contains(left, "AJUDA_DM_TOKEN") {
-		t.Errorf("envOnly: %v", left)
+	// a secret keeps its variable's name
+	noKey := secretsOnly()
+	delete(noKey, "AJUDA_LOOKUP_TOKEN")
+	f, _ = overSame(t, "")
+	if _, err := f.check(mapEnv(noKey)); err == nil || !strings.Contains(err.Error(), "AJUDA_LOOKUP_TOKEN is required") {
+		t.Errorf("no lookup token: %v", err)
+	}
+}
+
+// clearAjudaEnv empties every AJUDA_* the test process inherited (the test database's aside).
+func clearAjudaEnv(t *testing.T) {
+	t.Helper()
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(k, "AJUDA_") && k != "AJUDA_TEST_DB" {
+			t.Setenv(k, "")
+		}
+	}
+}
+
+// TestSettingVarsRefused: AJUDA_CONFIG is required, and a former setting variable in the
+// environment refuses the start, naming the variable and its key, never the value; both before
+// the database opens (no AJUDA_DB here).
+func TestSettingVarsRefused(t *testing.T) {
+	clearAjudaEnv(t)
+	for k, v := range secretsOnly() {
+		t.Setenv(k, v)
+	}
+	t.Setenv("AJUDA_DB", "")
+	if _, _, _, err := startConfig(); err == nil || !strings.Contains(err.Error(), "AJUDA_CONFIG is required") {
+		t.Errorf("no AJUDA_CONFIG: %v", err)
+	}
+	t.Setenv("AJUDA_CONFIG", "/nonexistent/ajuda.yaml")
+	const sentinel = "value-never-shown-41c9"
+	n := 0
+	for _, k := range fileKeys {
+		if k.secret {
+			continue
+		}
+		n++
+		t.Setenv(k.env, sentinel)
+		_, _, _, err := startConfig()
+		if err == nil || !strings.Contains(err.Error(), k.env+" (ajuda.yaml: "+k.key+")") {
+			t.Errorf("%s: %v", k.env, err)
+		}
+		if err != nil && strings.Contains(err.Error(), sentinel) {
+			t.Errorf("%s: the error shows the value: %v", k.env, err)
+		}
+		t.Setenv(k.env, "")
+	}
+	if n != 25 {
+		t.Errorf("%d setting keys, want 25", n)
+	}
+	// all of them at once, in one message; an empty variable is not a setting
+	for _, k := range []string{"AJUDA_LANG", "AJUDA_ROLES"} {
+		t.Setenv(k, sentinel)
+	}
+	t.Setenv("AJUDA_FAMILY", " ")
+	_, _, _, err := startConfig()
+	if err == nil || !strings.Contains(err.Error(), "AJUDA_LANG (ajuda.yaml: lang), AJUDA_ROLES (ajuda.yaml: team.roles)") || strings.Contains(err.Error(), "AJUDA_FAMILY") {
+		t.Errorf("several: %v", err)
+	}
+}
+
+// TestExamplesHoldNoSettingVar: the shipped ajuda.env.example and docker-compose.yml never set a
+// former setting variable (2.0 would refuse to start on them).
+func TestExamplesHoldNoSettingVar(t *testing.T) {
+	for _, name := range []string{"ajuda.env.example", "docker-compose.yml"} {
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range fileKeys {
+			if !k.secret && regexp.MustCompile(`\b`+k.env+`\b`).Match(b) {
+				t.Errorf("%s names %s (ajuda.yaml: %s)", name, k.env, k.key)
+			}
+		}
 	}
 }
 
@@ -305,34 +431,82 @@ func TestReload(t *testing.T) {
 	}
 }
 
-// TestStartConfig: the start without AJUDA_CONFIG is 1.4's (the environment alone, no file);
-// with it, the database opens first and the file goes over the environment.
+// prodYAML has the shape of production's ajuda.yaml (infra-config/ajuda/setup.sh, step 6), with
+// example values: no *_env key, the council and founder roles and the jobs left to their defaults.
+const prodYAML = `
+base_url: https://ajuda.example.social
+lang: pt
+en_hosts: [help.example.social]
+family: bolha
+trusted_proxies: [172.30.0.0/16]
+instance: https://example.social
+freescout:
+  url: http://freescout.example.social
+  mailboxes:
+    general: 1
+    council: 2
+    founder: 3
+team:
+  roles: [Fundador=admin, Sábios=admin, Magos=editor, Protetores=editor]
+  staff_role_ids: [3, 2, 1]
+notices:
+  alert_to: admin@example.social
+  smtp:
+    host: smtp.example.social
+    port: 587
+    user: notices@example.social
+    from: "ajuda.example.social <notices@example.social>"
+lookups:
+  ip_info: https://ip.example.org
+  breaches: [hibp, xon]
+  reputation: [sfs, abuseipdb, cleantalk]
+  domains: [iptools]
+`
+
+// prodEnv is the names production's environment holds (and nothing else of ajuda's), example
+// values.
+func prodEnv(dsn, config string) map[string]string {
+	return map[string]string{
+		"AJUDA_LISTEN": ":8080", "AJUDA_DATA_DIR": "/data", "AJUDA_CONFIG": config,
+		"AJUDA_SECRET": strings.Repeat("s", 40), "AJUDA_DB": dsn, "AJUDA_FREESCOUT_KEY": "fskey",
+		"AJUDA_FREESCOUT_DB": "postgres://fs@y/freescout", "AJUDA_WEBHOOK_KEY": "whkey",
+		"AJUDA_CLIENT_ID": "id", "AJUDA_CLIENT_SECRET": "sec", "AJUDA_LOOKUP_TOKEN": "lookup",
+		"AJUDA_DM_TOKEN": "dm", "AJUDA_SMTP_PASSWORD": "smtppw", "AJUDA_MATTERMOST_WEBHOOK": "https://mm.example/hooks/x",
+		"AJUDA_HIBP_KEY": "hibp", "AJUDA_ABUSEIPDB_KEY": "abuse", "AJUDA_CLEANTALK_KEY": "ct",
+	}
+}
+
+// TestStartConfig: production's environment (its 17 names) and a file of production's shape start
+// 2.0 unchanged, through the real start; without AJUDA_DB it does not.
 func TestStartConfig(t *testing.T) {
 	dsn := testDB(t)
-	for k, v := range fullEnv {
-		t.Setenv(k, v)
-	}
-	t.Setenv("AJUDA_DB", dsn)
-	t.Setenv("AJUDA_CONFIG", "")
-	c, st, cf, err := startConfig()
-	if err != nil || cf != nil || c.family != "gcn" || c.lang != "en" {
-		t.Fatalf("no file: %v %v %+v", err, cf, c)
-	}
-	st.db.Close()
-
+	clearAjudaEnv(t)
 	path := filepath.Join(t.TempDir(), "ajuda.yaml")
-	if err := os.WriteFile(path, []byte("family: bolha\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(prodYAML), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("AJUDA_CONFIG", path)
-	c, st, cf, err = startConfig()
-	if err != nil || cf == nil || c.family != "bolha" || c.lang != "en" {
-		t.Fatalf("with a file: %v %+v", err, c)
+	env := prodEnv(dsn, path)
+	if len(env) != 17 {
+		t.Fatalf("production has 17 variables, prodEnv %d", len(env))
+	}
+	for k, v := range env {
+		t.Setenv(k, v)
+	}
+	c, st, cf, err := startConfig()
+	if err != nil {
+		t.Fatalf("production's environment and file: %v", err)
 	}
 	st.db.Close()
+	if cf == nil || c.family != "bolha" || c.lang != "pt" || c.mailboxes[boxFounder] != 3 || c.fsKey != "fskey" ||
+		string(c.webhookKey) != "whkey" || c.smtp == nil || c.smtp.password != "smtppw" || c.smtp.port != "587" ||
+		c.lookups.HIBPKey != "hibp" || len(c.lookups.Reputation) != 3 || c.mattermost == "" || c.dmToken != "dm" ||
+		c.council[0] != "Sábios" || c.founder[0] != "Fundador" || c.autocloseDays != 14 || c.retentionDays != 365 ||
+		c.baseURL != "https://ajuda.example.social" || c.listen != ":8080" || c.dataDir != "/data" || len(c.staffRoleIDs) != 3 {
+		t.Errorf("production config: %+v", comparable(c))
+	}
 	t.Setenv("AJUDA_DB", "")
 	if _, _, _, err := startConfig(); err == nil || !strings.Contains(err.Error(), "AJUDA_DB") {
-		t.Errorf("no AJUDA_DB with a file: %v", err)
+		t.Errorf("no AJUDA_DB: %v", err)
 	}
 }
 
@@ -355,14 +529,11 @@ func TestEnvAliasRefused(t *testing.T) {
 		}
 	}
 	// its own default, or a fresh name, is fine and is what gets read
-	f, err := parseConfigFile([]byte("freescout:\n  key_env: AJUDA_FREESCOUT_KEY\n  webhook_key_env: FS_WEBHOOK\n"))
+	f, err := overSame(t, "freescout:\n  key_env: AJUDA_FREESCOUT_KEY\n  webhook_key_env: FS_WEBHOOK\n")
 	if err != nil {
 		t.Fatal(err)
 	}
 	env := secretsOnly()
-	for k, v := range fullEnv {
-		env[k] = v
-	}
 	env["FS_WEBHOOK"] = "fresh-webhook-key"
 	c, err := f.check(mapEnv(env))
 	if err != nil || string(c.webhookKey) != "fresh-webhook-key" || c.fsKey != "fskey" {

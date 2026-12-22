@@ -24,5 +24,6 @@ Small apps may never have more than [0001](0001-record-decisions.md). That is fi
 - [0007](0007-postgresql-only.md) PostgreSQL only, no SQLite
 - [0008](0008-jobs-in-the-web-process.md) Background jobs in the web process, under a lock (superseded by 0011)
 - [0009](0009-own-notifications.md) Own notifications, not goweb notify
-- [0010](0010-config-yaml-first.md) Settings in ajuda.yaml, over the environment for 1.x
+- [0010](0010-config-yaml-first.md) Settings in ajuda.yaml, over the environment for 1.x (fallback superseded by 0012)
 - [0011](0011-housekeeping-as-jobs.md) Housekeeping as goweb jobs, in the web process
+- [0012](0012-settings-only-in-the-file.md) Settings only in ajuda.yaml, the environment only for secrets

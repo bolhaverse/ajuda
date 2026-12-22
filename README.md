@@ -40,7 +40,7 @@ with what the form collected (IP included) and its history, and the actions: tak
 (council and founder), let go, internal note, answer (by e-mail, and by DM when the member ticks
 it, unticked by default: the handle is the requester's, unverified), change state, move up to a more restricted box
 (only the founder moves one down). Only the bolha.us sign-in reaches it. Someone removed or
-demoted on bolha.us, or moved to a role outside `AJUDA_ROLES`, loses access with the next team
+demoted on bolha.us, or moved to a role outside `team.roles`, loses access with the next team
 list (asked of bolha.us every 30 minutes, without a cache in between). Each person chooses whether to get DMs (`/equipe/preferencias`).
 
 **On its own**: a conversation waiting on the requester for 14 days is closed with a note; closed
@@ -82,10 +82,13 @@ FreeScout web interfaces.
 ```sh
 git clone https://gitlab.gutocarvalho.net/open/bolha/ajuda.git && cd ajuda
 cp .env.example .env            # passwords and FreeScout's address: read by docker compose
-cp ajuda.env.example ajuda.env  # ajuda's settings: filled in steps 2 and 3
+cp ajuda.env.example ajuda.env  # ajuda's secrets: filled in steps 2 and 3
+mkdir -p config && cp config.example.yaml config/ajuda.yaml   # every other setting: steps 2 to 4
 ```
 
-Fill `.env`. Make each password with `openssl rand -hex 24`.
+Fill `.env`. Make each password with `openssl rand -hex 24`. In `config/ajuda.yaml`, set
+`freescout.url` to `http://` and the `FREESCOUT_HOST` of `.env` (FreeScout answers only to that
+name). The file must be readable by the container's user (uid 65532): `chmod 644`.
 
 ### 2. The Mastodon instance
 
@@ -97,12 +100,11 @@ two things:
 - its **name**, spelled exactly as the instance spells it;
 - its **id**, the number in the address when you edit it: `/admin/roles/<id>/edit`.
 
-In `ajuda.env`:
-- `AJUDA_ROLES` lists the team's roles, e.g. `Owner=admin,Admin=admin,Moderator=editor`. Every
+In `config/ajuda.yaml`, under `team`:
+- `roles` lists the team's roles, e.g. `[Owner=admin, Admin=admin, Moderator=editor]`. Every
   role listed signs in and sees the general box; ajuda treats `admin` and `editor` the same.
-- `AJUDA_COUNCIL_ROLES` and `AJUDA_FOUNDER_ROLES` say who also sees the council and founder
-  boxes.
-- `AJUDA_STAFF_ROLE_IDS` takes the ids of the team's roles: who gets notices.
+- `council_roles` and `founder_roles` say who also sees the council and founder boxes.
+- `staff_role_ids` takes the ids of the team's roles: who gets notices.
 
 The defaults are the bolhaverse's role names, so set all four.
 
@@ -114,8 +116,8 @@ curl -F client_name=ajuda -F scopes=profile \
   https://example.social/api/v1/apps
 ```
 
-Put them in `AJUDA_CLIENT_ID` and `AJUDA_CLIENT_SECRET`, with `AJUDA_INSTANCE` and
-`AJUDA_BASE_URL`.
+Put them in `AJUDA_CLIENT_ID` and `AJUDA_CLIENT_SECRET` in `ajuda.env`, and the instance and
+ajuda's address in `instance` and `base_url` in `config/ajuda.yaml`.
 
 **c. The @ajuda account.** It sends DMs to the team and to whoever asked, and it reads the team
 list:
@@ -139,7 +141,7 @@ list:
 ```sh
 # 200 and a JSON list of the team (403: the role lacks Manage Users; 401: wrong token)
 curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $AJUDA_LOOKUP_TOKEN" \
-  "https://example.social/api/v2/admin/accounts?role_ids[]=<one of AJUDA_STAFF_ROLE_IDS>"
+  "https://example.social/api/v2/admin/accounts?role_ids[]=<one of team.staff_role_ids>"
 # 200 and the @ajuda account
 curl -s -H "Authorization: Bearer $AJUDA_DM_TOKEN" https://example.social/api/v1/accounts/verify_credentials
 ```
@@ -160,8 +162,8 @@ before going on. Then sign in with `FREESCOUT_ADMIN_EMAIL` and `FREESCOUT_ADMIN_
    `AJUDA_FREESCOUT_KEY`.
 3. **Mailboxes:** in *Manage → Mailboxes → New mailbox*, make three (general, council, founder),
    each with its own address, plus its *Fetching* (IMAP) and *Sending* (SMTP) settings. Each id is
-   the number in its address (`/mailbox/<id>`). They go in `AJUDA_MAILBOX_GENERAL`,
-   `AJUDA_MAILBOX_COUNCIL` and `AJUDA_MAILBOX_FOUNDER`, all different.
+   the number in its address (`/mailbox/<id>`). They go in `freescout.mailboxes` (`general`,
+   `council`, `founder`), all different.
 4. **Webhook:** in *Manage → API & Webhooks*, add `http://ajuda:8080/hooks/freescout` with the
    events "Conversation created" and "Customer replied". `ajuda` is the container's name on
    compose's network.
@@ -184,7 +186,8 @@ ajuda's panel.
 
 ### 4. ajuda
 
-Fill in the rest of `ajuda.env` (`AJUDA_SECRET`, SMTP and `AJUDA_ALERT_TO`), then:
+Fill in the rest: `AJUDA_SECRET` and `AJUDA_SMTP_PASSWORD` in `ajuda.env`, `notices.smtp` and
+`notices.alert_to` in `config/ajuda.yaml`. Then:
 
 ```sh
 docker compose up -d
@@ -192,8 +195,8 @@ docker compose logs ajuda        # "ajuda X listening on :8080; ... freescout-db
 curl -s http://127.0.0.1:8080/healthz
 ```
 
-Point your reverse proxy at `127.0.0.1:8080` for `AJUDA_BASE_URL`, and set
-`AJUDA_TRUSTED_PROXIES` to its address. Then:
+Point your reverse proxy at `127.0.0.1:8080` for `base_url`, and set `trusted_proxies` to its
+address. Then:
 1. Open the form and send a test request: it should show up in the panel (`/equipe`) and in
    FreeScout's general box.
 2. Sign in with a team account.
@@ -208,32 +211,31 @@ with `FREESCOUT_IMAGE`, after reading its release notes.
 
 ### Settings
 
-Every setting is in [`ajuda.env.example`](ajuda.env.example), commented, and `docker-compose.yml`
-builds the database DSNs and FreeScout's address from `.env`.
+Every setting that is not a secret is in one file, [`ajuda.yaml`](config.example.yaml)
+(decisions [0010](docs/decisions/0010-config-yaml-first.md) and
+[0012](docs/decisions/0012-settings-only-in-the-file.md)), named by `AJUDA_CONFIG`; the compose
+mounts `./config` read-only at `/config` (a directory, so an edit that replaces the file is seen).
+`config.example.yaml` has every key, commented.
 
-Since 1.5 the settings that are not secrets can live in one file instead,
-[`ajuda.yaml`](config.example.yaml) (decision [0010](docs/decisions/0010-config-yaml-first.md)):
-copy `config.example.yaml`, mount it read-only in the container and point `AJUDA_CONFIG` at it.
-
-- Unknown keys are refused, and errors name the key, never the value.
-- A key the file sets wins over its variable. In 1.x the variables still fill what the file leaves
-  out, and the start log lists them (`config: still from the environment, ...`); the next major
-  reads settings only from the file. Lines marked `[ajuda.yaml: key]` in `ajuda.env.example` can
-  move.
-- Secrets stay in the environment: `AJUDA_SECRET`, `AJUDA_CLIENT_ID`/`AJUDA_CLIENT_SECRET`, both
-  DSNs and the tokens and keys. A `*_env` key (e.g. `freescout.key_env`) can read one from another
-  variable, outside `AJUDA_*` and used by that key alone. `AJUDA_LISTEN`, `AJUDA_DATA_DIR` and goweb's other sign-in variables stay there too.
+- `AJUDA_CONFIG` is required: without it ajuda does not start.
+- The environment holds only secrets and where ajuda runs: `AJUDA_SECRET`,
+  `AJUDA_CLIENT_ID`/`AJUDA_CLIENT_SECRET`, both DSNs (`docker-compose.yml` builds them from `.env`),
+  the tokens and keys ([`ajuda.env.example`](ajuda.env.example)), `AJUDA_LISTEN`,
+  `AJUDA_DATA_DIR` and `AJUDA_CONFIG`. A `*_env` key (e.g. `freescout.key_env`) can read a secret
+  from another variable, outside `AJUDA_*` and used by that key alone.
+- A setting that used to be a variable (`AJUDA_LANG`, `AJUDA_ROLES`, ...) refuses the start while
+  it is set, and the message names the key to use instead (never the value). Each key's former
+  variable is in `fileKeys` (`config_file.go`), e.g. `AJUDA_MAILBOX_GENERAL` is
+  `freescout.mailboxes.general`.
+- A key left out takes its default, or is refused when it is required. Unknown keys are refused,
+  and errors name the key, never the value.
 - ajuda reads the file again every 30 s. `lang` and `en_hosts` change at once; any other change
   waits for a restart, and the log says which keys (`restart to apply ...`).
 - A file that doesn't load is refused and the last good one stays, across restarts too: its copy
   is kept in ajuda's database.
 
-Without `AJUDA_CONFIG`, ajuda reads only the environment, as before.
-
-
 Optional: what is known about the requester from outside, on the conversation page while it is
-open (`AJUDA_IP_INFO`, `AJUDA_BREACHES`, `AJUDA_REPUTATION`, `AJUDA_DOMAINS` and the providers'
-keys):
+open (`lookups` in `ajuda.yaml`, and the providers' keys in the environment):
 - where the form's IP is;
 - whether the e-mail is in public breaches;
 - whether the IP or the e-mail is in spam and abuse databases;
@@ -343,7 +345,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
 | The team (who can see the box) | new conversation; a reply when nobody holds it | e-mail (always) and DM (unless turned off) |
 | Whoever holds the conversation | the requester replied; someone took it over | the same |
 | Mattermost | new conversation in the general box | channel webhook |
-| `AJUDA_ALERT_TO` | the spool is stuck for 15 minutes; requests are being held | e-mail and Mattermost, without request text |
+| `notices.alert_to` | the spool is stuck for 15 minutes; requests are being held | e-mail and Mattermost, without request text |
 
 ## Architecture
 

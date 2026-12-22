@@ -70,7 +70,8 @@ type config struct {
 
 func env(key, fallback string) string { return envFrom(os.Getenv, key, fallback) }
 
-// envFrom is env through get: the environment, or ajuda.yaml over it (config_file.go).
+// envFrom is env through get: the environment (AJUDA_LISTEN, AJUDA_DATA_DIR), or what
+// fileSettings.over hands loadConfigFrom (config_file.go).
 func envFrom(get func(string) string, key, fallback string) string {
 	if v := strings.TrimSpace(get(key)); v != "" {
 		return v
@@ -88,11 +89,9 @@ func list(s string) []string {
 	return out
 }
 
-// loadConfig reads the settings from the environment alone (no AJUDA_CONFIG: 1.4 and earlier).
-func loadConfig() (config, error) { return loadConfigFrom(os.Getenv) }
-
-// loadConfigFrom reads and checks every setting through get: the environment, or ajuda.yaml's
-// values in front of it (decision 0010). Nothing below reads the environment directly.
+// loadConfigFrom reads and checks every setting through get, by its variable name: ajuda.yaml's
+// values and the secrets from the environment (fileSettings.over, decision 0012). Nothing below
+// reads the environment directly.
 func loadConfigFrom(get func(string) string) (config, error) {
 	env := func(key, fallback string) string { return envFrom(get, key, fallback) }
 	c := config{
@@ -201,7 +200,7 @@ func loadConfigFrom(get func(string) string) (config, error) {
 		Reputation: list(get("AJUDA_REPUTATION")), Domains: list(get("AJUDA_DOMAINS")),
 		HIBPKey: get("AJUDA_HIBP_KEY"), AbuseIPDBKey: get("AJUDA_ABUSEIPDB_KEY"), CleanTalkKey: get("AJUDA_CLEANTALK_KEY")}
 	if err := c.lookups.Validate(); err != nil {
-		return c, fmt.Errorf("AJUDA_IP_INFO/BREACHES/REPUTATION/DOMAINS: %w", err)
+		return c, fmt.Errorf("AJUDA_IP_INFO, AJUDA_BREACHES, AJUDA_REPUTATION, AJUDA_DOMAINS: %w", err)
 	}
 	c.auth, err = auth.FromEnv("AJUDA", get, c.dataDir)
 	if err != nil {
@@ -211,19 +210,17 @@ func loadConfigFrom(get func(string) string) (config, error) {
 	return c, nil
 }
 
-// startConfig reads the settings and opens ajuda's database. Without AJUDA_CONFIG it is 1.4's
-// start: the environment alone, then the database. With it, the database first (AJUDA_DB is
-// only ever a variable: ajuda.yaml's last good copy lives there), then the file over the
-// environment (decision 0010).
+// startConfig reads the settings and opens ajuda's database (decision 0012). AJUDA_CONFIG is
+// required and a former setting variable refuses the start, both before anything opens. Then the
+// database (AJUDA_DB is only ever a variable: ajuda.yaml's last good copy lives there), then the
+// file with the secrets from the environment.
 func startConfig() (config, *store, *configFile, error) {
 	path := strings.TrimSpace(os.Getenv("AJUDA_CONFIG"))
 	if path == "" {
-		cfg, err := loadConfig()
-		if err != nil {
-			return cfg, nil, nil, err
-		}
-		st, err := openStore(cfg.dbURL)
-		return cfg, st, nil, err
+		return config{}, nil, nil, errors.New("AJUDA_CONFIG is required: the path of ajuda.yaml, which holds every setting that is not a secret (config.example.yaml has every key; since 2.0 settings are read only from the file)")
+	}
+	if left := settingVars(os.Getenv); len(left) > 0 {
+		return config{}, nil, nil, fmt.Errorf("settings are read only from ajuda.yaml since 2.0: move %s to %s and unset the variables", strings.Join(left, ", "), path)
 	}
 	dsn := os.Getenv("AJUDA_DB")
 	if dsn == "" {
@@ -235,21 +232,19 @@ func startConfig() (config, *store, *configFile, error) {
 	}
 	cf, err := openConfigFile(path, st)
 	if err != nil {
+		st.db.Close()
 		return config{}, nil, nil, err
 	}
 	f := cf.settings()
 	cfg, err := f.check(os.Getenv)
 	if err != nil { // the reloader accepted it a moment ago: only a racing environment gets here
+		st.db.Close()
 		return cfg, nil, nil, fmt.Errorf("AJUDA_CONFIG %s: %v", path, err)
 	}
 	if _, status := cf.rl.Current(); status.FromLastGood {
 		log.Printf("config: %s refused (%v): running on the last good copy", path, status.Err)
 	} else {
 		log.Printf("config: %s (%s), sets %s", path, status.Digest, strings.Join(f.keys(), ", "))
-	}
-	if left := f.envOnly(os.Getenv); len(left) > 0 {
-		log.Printf("config: still from the environment, not in the file: %s (move them to %s: the next major reads settings only from the file)",
-			strings.Join(left, ", "), path)
 	}
 	return cfg, st, cf, nil
 }

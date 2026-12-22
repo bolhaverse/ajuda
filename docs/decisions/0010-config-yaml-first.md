@@ -1,6 +1,6 @@
 # 0010. Settings in ajuda.yaml, over the environment for 1.x
 
-- Status: Accepted
+- Status: Accepted; its 1.x fallback to the environment superseded by [0012](0012-settings-only-in-the-file.md)
 - Date: 2026-12-21
 - Supersedes: [0006](0006-config-from-env.md)
 

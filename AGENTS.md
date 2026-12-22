@@ -25,8 +25,8 @@ docker build --build-arg BUILD=local -t ajuda:local .
 
 | File | What it holds |
 |---|---|
-| `main.go` | the settings and their checks (`loadConfigFrom`, every `AJUDA_*`), `startConfig`, `-healthcheck`, server, the loops (delivery, events, staff) and the jobs runner |
-| `config_file.go`, `config.example.yaml` | `ajuda.yaml` (decision 0010): `fileKeys` (key ↔ variable, secret, live), strict parse, the file over the environment, reload, last good copy |
+| `main.go` | the settings and their checks (`loadConfigFrom`, by variable name), `startConfig` (`AJUDA_CONFIG` required, former setting variables refused), `-healthcheck`, server, the loops (delivery, events, staff) and the jobs runner |
+| `config_file.go`, `config.example.yaml` | `ajuda.yaml` (decisions 0010, 0012): `fileKeys` (key ↔ variable, secret, live), strict parse, settings from the file only (`over`), `settingVars`, reload, last good copy |
 | `server.go` | the `server`, routes, security headers, panic recovery, `page`, rendering, `/healthz` |
 | `form.go` | the public form: categories (stable keys, box of each), validation, honeypot, time token, limiter, client IP |
 | `spool.go` | requests waiting on local disk (pending/held), delivery to FreeScout, alerts |
@@ -73,14 +73,18 @@ docker build --build-arg BUILD=local -t ajuda:local .
 7. **Security headers on every response, nothing inline** (`TestSecurityHeadersEverywhere`,
    `TestPagesHaveNothingInline`); no internal error text on a page.
 8. **Both languages** for every text, e-mails and DMs included (`TestTextsInBothLanguages`).
-9. **Settings in `ajuda.yaml`, over the environment in 1.x** (decision 0010). Every setting goes
-   through `loadConfigFrom(get)`, which never reads the environment itself; without
-   `AJUDA_CONFIG` it is 1.4's start (`TestConfig`, `TestStartConfig`). A key the file sets
-   wins, the environment fills the rest (`TestFileOverEnv`). Secrets never in the file (only
-   `*_env` variable names), the repository, the image, an error or the logs. A new setting: a
-   `fileKeys` entry and a `fileConfig` field, checked in `loadConfigFrom`, in
-   `config.example.yaml` (`TestConfigFile` requires every key) and `ajuda.env.example`; live only
-   if nothing built at start holds it (`TestReload`). Migrations only append (`schema` in
+9. **Settings only in `ajuda.yaml`, the environment only for secrets** (decisions 0010, 0012).
+   `AJUDA_CONFIG` is required, and a former setting variable (any non-secret `fileKeys` entry)
+   in the environment refuses the start, naming the variable and its key, never the value
+   (`TestSettingVarsRefused`). Every setting goes through `loadConfigFrom(get)`, which never
+   reads the environment itself; `fileSettings.over` gives it a setting from the file only and
+   the secrets, DSNs, `AJUDA_LISTEN` and `AJUDA_DATA_DIR` from the environment (`TestFileOnly`).
+   Production's 17 variables with a file of its shape must start (`TestStartConfig`). Secrets
+   never in the file (only `*_env` variable names), the repository, the image, an error or the
+   logs. A new setting: a `fileKeys` entry and a `fileConfig` field, checked in
+   `loadConfigFrom`, in `config.example.yaml` (`TestConfigFile` requires every key), never in
+   `ajuda.env.example` or `docker-compose.yml` (`TestExamplesHoldNoSettingVar`); live only if
+   nothing built at start holds it (`TestReload`). Migrations only append (`schema` in
    `store.go`).
 10. **The API and its contract change together** (`TestAPISpecMatchesRoutes`); every API route
     is behind a token (`RequireBearer` or `RequireScope`), every route with an id goes through
@@ -88,7 +92,7 @@ docker build --build-arg BUILD=local -t ajuda:local .
     (audited as the member, or `token:<name>`, with `via = api:<token id>`). Only a token without
     an owner is a service token. A personal token acts as its owner on the team list, never
     beyond their role (decision 0005), pauses while the list is stale and is deleted when they
-    leave it; the panel and the API take only the bolha.us sign-in and roles `AJUDA_ROLES` lets
+    leave it; the panel and the API take only the bolha.us sign-in and roles `team.roles` lets
     in. No session ever reaches the API (`TestAPIAccessAndWrites`, `TestPersonalTokens`,
     `TestTokenOwnerMustBeKnown`, `TestPanelNeedsTeamSignIn`, `TestStaleTeamListRefusesPersonalTokens`,
     `TestStaleSyncSurvivesRestart`, `TestRemovedMemberLosesTokens`, `TestAuditRecordsVia`).

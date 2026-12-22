@@ -2,7 +2,8 @@
 # FreeScout, the engine that holds the conversations. Step by step: README > Install.
 #
 #   cp .env.example .env            # passwords, image, FreeScout's address (this file reads it)
-#   cp ajuda.env.example ajuda.env  # the app's settings: instance, tokens, mailboxes, e-mail
+#   cp ajuda.env.example ajuda.env  # the app's secrets: tokens, keys, the SMTP password
+#   mkdir -p config && cp config.example.yaml config/ajuda.yaml   # every other setting
 #   docker compose up -d postgres freescout     # then set FreeScout up (README > Install, step 3)
 #   docker compose up -d
 #
@@ -20,10 +21,14 @@ services:
       # built from .env, so the passwords live in one place
       AJUDA_DB: postgres://ajuda:${AJUDA_DB_PASSWORD:?set AJUDA_DB_PASSWORD in .env}@postgres:5432/ajuda?sslmode=disable
       AJUDA_FREESCOUT_DB: postgres://ajuda_fs:${AJUDA_FS_DB_PASSWORD:?set AJUDA_FS_DB_PASSWORD in .env}@postgres:5432/freescout?sslmode=disable
-      AJUDA_FREESCOUT_URL: http://${FREESCOUT_HOST:?set FREESCOUT_HOST in .env}
       AJUDA_DATA_DIR: /data
+      # ajuda.yaml: every setting that is not a secret (required since 2.0). The directory is
+      # mounted, not the file, so an edit that replaces the file (a rename) is seen by the reload;
+      # the file must be readable by uid 65532.
+      AJUDA_CONFIG: /config/ajuda.yaml
     volumes:
       - ./data/ajuda:/data   # the spool, tokens.json and sessions.json
+      - ./config:/config:ro  # ajuda.yaml (freescout.url: http://<FREESCOUT_HOST>)
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

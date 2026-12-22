@@ -5,3 +5,4 @@ env
 .env
 ajuda.env
 data/
+/config/

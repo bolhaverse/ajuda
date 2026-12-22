@@ -16,12 +16,12 @@ import (
 	"gitlab.gutocarvalho.net/open/base/goweb/confkit"
 )
 
-// ajuda.yaml (decision 0010): every setting that is not a secret, in one file the pipeline
-// writes, named by AJUDA_CONFIG. Each key stands for one AJUDA_* variable and goes through the
-// same checks (loadConfigFrom); a key the file sets wins over the variable, and the environment
-// still fills what the file leaves out (until the next major, which reads settings only from the
-// file). Unknown keys are refused, so a secret pasted in the file is refused too; errors name the
-// key, never the value.
+// ajuda.yaml (decisions 0010 and 0012): every setting that is not a secret, in one file the
+// pipeline writes, named by AJUDA_CONFIG (required since 2.0). Each key stands for one AJUDA_*
+// variable name, the name loadConfigFrom checks it under; since 2.0 those settings come only from
+// the file, and a former setting variable still in the environment refuses the start
+// (settingVars), naming the key to use. Unknown keys are refused, so a secret pasted in the file
+// is refused too; errors name the key, never the value.
 //
 // Secrets are never in the file. Where the app runs (AJUDA_LISTEN, AJUDA_DATA_DIR), its two
 // databases (AJUDA_DB, AJUDA_FREESCOUT_DB), AJUDA_SECRET and the sign-in app (AJUDA_CLIENT_ID,
@@ -162,17 +162,22 @@ func (f fileSettings) has(env string) bool {
 	return v || a
 }
 
-// over is getenv with the file in front: its values, and its secrets read from the variables it
-// names; the environment for everything else.
+// over is what loadConfigFrom reads: a setting from the file alone (never the environment, even
+// when the file leaves it out), a secret from the variable the file names or its own, and
+// anything else (the DSNs, AJUDA_SECRET, the sign-in app, AJUDA_LISTEN, AJUDA_DATA_DIR) from the
+// environment.
 func (f fileSettings) over(getenv func(string) string) func(string) string {
-	return func(k string) string {
-		if v, ok := f.vals[k]; ok {
-			return v
+	return func(name string) string {
+		k, isKey := keyOf(name)
+		switch {
+		case isKey && !k.secret:
+			return f.vals[name]
+		case isKey:
+			if n, ok := f.alias[name]; ok {
+				return getenv(n)
+			}
 		}
-		if n, ok := f.alias[k]; ok {
-			return getenv(n)
-		}
-		return getenv(k)
+		return getenv(name)
 	}
 }
 
@@ -187,15 +192,15 @@ func (f fileSettings) keys() []string {
 	return out
 }
 
-// envOnly are the variables set in the environment for settings the file could hold but does
-// not: they still count in 1.x, and go away in the next major.
-func (f fileSettings) envOnly(getenv func(string) string) []string {
+// settingVars are the former setting variables (every key that is not a secret) still set in the
+// environment, each with the key that holds it now: since 2.0 any of them refuses the start
+// (startConfig), so a setting never silently stops counting. Only names, never values.
+func settingVars(getenv func(string) string) []string {
 	var out []string
 	for _, k := range fileKeys {
-		if k.secret || f.has(k.env) || strings.TrimSpace(getenv(k.env)) == "" {
-			continue
+		if !k.secret && strings.TrimSpace(getenv(k.env)) != "" {
+			out = append(out, k.env+" (ajuda.yaml: "+k.key+")")
 		}
-		out = append(out, k.env)
 	}
 	return out
 }
@@ -345,8 +350,8 @@ func parseConfigFile(data []byte) (fileSettings, error) {
 	return f, nil
 }
 
-// check runs loadConfigFrom on the file over getenv: every check the variables go through, and
-// each variable a *_env key names must be set. The config it returns is the one to run on.
+// check runs loadConfigFrom on the file and the secrets in getenv: every check a setting goes
+// through, and each variable a *_env key names must be set. The config it returns is the one to run on.
 func (f fileSettings) check(getenv func(string) string) (config, error) {
 	for _, k := range fileKeys {
 		if n, ok := f.alias[k.env]; ok {
@@ -369,11 +374,12 @@ var (
 	quotedValue = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
 )
 
-// fileError says loadConfigFrom's error in the file's words for the keys the file sets
-// ("AJUDA_LANG must be pt or en" → "lang must be pt or en"), without the value.
+// fileError says loadConfigFrom's error in the file's words ("AJUDA_LANG must be pt or en" →
+// "lang must be pt or en", "AJUDA_MAILBOX_GENERAL is required" → "freescout.mailboxes.general is
+// required"), without the value. A secret keeps its variable's name unless the file renames it.
 func fileError(err error, f fileSettings) error {
 	msg := varName.ReplaceAllStringFunc(err.Error(), func(v string) string {
-		if k, ok := keyOf(v); ok && f.has(v) {
+		if k, ok := keyOf(v); ok && (!k.secret || f.has(v)) {
 			return k.key
 		}
 		return v

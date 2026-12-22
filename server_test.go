@@ -181,7 +181,8 @@ func TestHealthURL(t *testing.T) {
 	}
 }
 
-// TestConfig: what is required is refused when missing, with a message that says it.
+// TestConfig: what is required is refused when missing, with a message that says it. The
+// settings go in by their variable names, the way fileSettings.over hands them to loadConfigFrom.
 func TestConfig(t *testing.T) {
 	base := map[string]string{
 		"AJUDA_SECRET": strings.Repeat("s", 40), "AJUDA_DB": "postgres://x@y/z", "AJUDA_FREESCOUT_KEY": "k",
@@ -189,13 +190,17 @@ func TestConfig(t *testing.T) {
 		"AJUDA_LOOKUP_TOKEN": "t", "AJUDA_BASE_URL": "https://ajuda.example", "AJUDA_INSTANCE": "https://bolha.us",
 		"AJUDA_CLIENT_ID": "id", "AJUDA_CLIENT_SECRET": "sec", "AJUDA_ROLES": "Protetores=editor",
 	}
-	set := func(m map[string]string) {
-		for k, v := range m {
-			t.Setenv(k, v)
+	with := func(kv ...string) func(string) string {
+		m := map[string]string{}
+		for k, v := range base {
+			m[k] = v
 		}
+		for i := 0; i+1 < len(kv); i += 2 {
+			m[kv[i]] = kv[i+1]
+		}
+		return mapEnv(m)
 	}
-	set(base)
-	c, err := loadConfig()
+	c, err := loadConfigFrom(with())
 	if err != nil || c.lang != "pt" || c.listen != ":8080" || c.autocloseDays != 14 || c.retentionDays != 365 {
 		t.Fatalf("defaults: %v %+v", err, c)
 	}
@@ -203,39 +208,35 @@ func TestConfig(t *testing.T) {
 	if c.dataDir != "/data" || c.auth.SessionsFile != "/data/sessions.json" {
 		t.Errorf("sessions file: %q in %q", c.auth.SessionsFile, c.dataDir)
 	}
-	t.Setenv("AJUDA_DATA_DIR", "/srv/ajuda")
-	if c, _ := loadConfig(); c.auth.SessionsFile != "/srv/ajuda/sessions.json" {
+	if c, _ := loadConfigFrom(with("AJUDA_DATA_DIR", "/srv/ajuda")); c.auth.SessionsFile != "/srv/ajuda/sessions.json" {
 		t.Errorf("sessions file follows AJUDA_DATA_DIR: %q", c.auth.SessionsFile)
 	}
-	t.Setenv("AJUDA_SESSIONS_FILE", "/elsewhere/s.json")
-	if c, _ := loadConfig(); c.auth.SessionsFile != "/elsewhere/s.json" {
-		t.Errorf("AJUDA_SESSIONS_FILE: %q", c.auth.SessionsFile)
+	// goweb's sign-in variables have no key in ajuda.yaml and still pass through from the
+	// environment (decision 0012), past fileSettings.over
+	f, err := parseConfigFile([]byte(sameFileYAML))
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Setenv("AJUDA_DATA_DIR", "")
-	t.Setenv("AJUDA_SESSIONS_FILE", "")
+	env := secretsOnly()
+	env["AJUDA_SESSIONS_FILE"] = "/elsewhere/s.json"
+	if c, err := f.check(mapEnv(env)); err != nil || c.auth.SessionsFile != "/elsewhere/s.json" {
+		t.Errorf("AJUDA_SESSIONS_FILE: %q %v", c.auth.SessionsFile, err)
+	}
 	for k, v := range map[string]string{
 		"AJUDA_SECRET": "short", "AJUDA_DB": "", "AJUDA_FREESCOUT_KEY": "", "AJUDA_MAILBOX_GENERAL": "",
 		"AJUDA_MAILBOX_COUNCIL": "x", "AJUDA_MAILBOX_FOUNDER": "", "AJUDA_LOOKUP_TOKEN": "", "AJUDA_LANG": "fr", "AJUDA_LISTEN": "8080", "AJUDA_FAMILY": "x",
 		"AJUDA_AUTOCLOSE_DAYS": "-1", "AJUDA_STAFF_ROLE_IDS": "a",
 	} {
-		set(base)
-		t.Setenv(k, v)
-		if _, err := loadConfig(); err == nil {
+		if _, err := loadConfigFrom(with(k, v)); err == nil {
 			t.Errorf("%s=%q accepted", k, v)
 		}
-		t.Setenv(k, "")
 	}
 	// one mailbox in two boxes
-	set(base)
-	t.Setenv("AJUDA_MAILBOX_FOUNDER", "1")
-	if _, err := loadConfig(); err == nil {
+	if _, err := loadConfigFrom(with("AJUDA_MAILBOX_FOUNDER", "1")); err == nil {
 		t.Error("the same mailbox for two boxes accepted")
 	}
 	// team notices must never come from the ajuda@ mailbox
-	set(base)
-	t.Setenv("AJUDA_SMTP_HOST", "smtp.example")
-	t.Setenv("AJUDA_SMTP_FROM", "ajuda@bolha.us")
-	if _, err := loadConfig(); err == nil {
+	if _, err := loadConfigFrom(with("AJUDA_SMTP_HOST", "smtp.example", "AJUDA_SMTP_FROM", "ajuda@bolha.us")); err == nil {
 		t.Error("AJUDA_SMTP_FROM=ajuda@ accepted")
 	}
 }
@@ -255,23 +256,21 @@ func TestFamily(t *testing.T) {
 			}
 		}
 	}
-	for k, v := range map[string]string{
+	env := map[string]string{
 		"AJUDA_SECRET": strings.Repeat("s", 40), "AJUDA_DB": "postgres://x@y/z", "AJUDA_FREESCOUT_KEY": "k",
 		"AJUDA_MAILBOX_GENERAL": "1", "AJUDA_MAILBOX_COUNCIL": "2", "AJUDA_MAILBOX_FOUNDER": "3",
 		"AJUDA_LOOKUP_TOKEN": "t", "AJUDA_BASE_URL": "https://ajuda.example", "AJUDA_INSTANCE": "https://bolha.us",
 		"AJUDA_CLIENT_ID": "id", "AJUDA_CLIENT_SECRET": "sec", "AJUDA_ROLES": "Protetores=editor",
-	} {
-		t.Setenv(k, v)
 	}
-	if c, err := loadConfig(); err != nil || c.family != "bolha" {
+	if c, err := loadConfigFrom(mapEnv(env)); err != nil || c.family != "bolha" {
 		t.Errorf("default family: %q %v", c.family, err)
 	}
-	t.Setenv("AJUDA_FAMILY", "gcn")
-	if c, err := loadConfig(); err != nil || c.family != "gcn" {
-		t.Errorf("AJUDA_FAMILY=gcn: %q %v", c.family, err)
+	env["AJUDA_FAMILY"] = "gcn"
+	if c, err := loadConfigFrom(mapEnv(env)); err != nil || c.family != "gcn" {
+		t.Errorf("family gcn: %q %v", c.family, err)
 	}
-	t.Setenv("AJUDA_FAMILY", "blue")
-	if _, err := loadConfig(); err == nil {
-		t.Error("AJUDA_FAMILY=blue accepted")
+	env["AJUDA_FAMILY"] = "blue"
+	if _, err := loadConfigFrom(mapEnv(env)); err == nil {
+		t.Error("family blue accepted")
 	}
 }
