@@ -193,6 +193,7 @@ Fill in the rest: `AJUDA_SECRET` and `AJUDA_SMTP_PASSWORD` in `panel.env`, `noti
 docker compose up -d
 docker compose logs ajuda        # "ajuda X listening on :8080; ... freescout-db=true webhooks=true"
 curl -s http://127.0.0.1:8080/healthz
+curl -s http://127.0.0.1:8080/readyz     # "not ready" while the database is down
 ```
 
 Point your reverse proxy at `127.0.0.1:8080` for `base_url`, and set `trusted_proxies` to its

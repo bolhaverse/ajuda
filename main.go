@@ -336,17 +336,9 @@ func main() {
 	go s.staffLoop(ctx)
 	jobsDone := make(chan struct{})
 	go func() { s.runner().Run(ctx); close(jobsDone) }()
-	go func() {
-		<-ctx.Done()
-		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := srv.Shutdown(shutdown); err != nil {
-			log.Printf("shutdown: %v", err)
-		}
-	}()
 	log.Printf("ajuda %s listening on %s; e-mail=%v dm=%v mattermost=%v lookup=%v freescout-db=%v webhooks=%v",
 		version, cfg.listen, cfg.smtp != nil, cfg.dmToken != "", cfg.mattermost != "", cfg.lookupToken != "", cfg.fsDB != "", len(cfg.webhookKey) > 0)
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := s.probes.Serve(ctx, srv); err != nil {
 		log.Fatal(err)
 	}
 	// a housekeeping run sees the same cancelled context: give it a moment to record how it

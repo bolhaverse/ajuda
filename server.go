@@ -18,10 +18,12 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	"gitlab.gutocarvalho.net/open/base/goweb/auth"
 	"gitlab.gutocarvalho.net/open/base/goweb/lookup"
+	"gitlab.gutocarvalho.net/open/base/goweb/probe"
 	"gitlab.gutocarvalho.net/open/bolha/ajuda/internal/relnotes"
 )
 
 type server struct {
+	probes *probe.Probes // /livez, /readyz and the stop
 	cfg    config
 	live   liveValue // lang and en_hosts: a new ajuda.yaml changes them while running (config_file.go)
 	tmpl   *template.Template
@@ -76,6 +78,8 @@ func newServer(cfg config, tmpl *template.Template, st *store) (*server, error) 
 		lookup:          lookup.New(cfg.lookups, client, "ajuda/"+version+" (+https://gitlab.gutocarvalho.net/open/bolha/ajuda)"),
 		teamRoles:       teamRoleMap(cfg.auth),
 	}
+	s.probes = probe.New()
+	s.probes.Check("database", st.ping)
 	// The staleness clock survives restarts: a restart while bolha.us is failing must not make a
 	// stale list fresh. Unknown (first start, database down): zero, so personal tokens wait for
 	// the first good sync, which the jobs loop runs at once.
@@ -127,7 +131,8 @@ func newServer(cfg config, tmpl *template.Template, st *store) (*server, error) 
 
 func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", s.handleHealth)
+	s.probes.Register(mux)                         // /livez and /readyz
+	mux.HandleFunc("GET /healthz", s.handleHealth) // docker's healthcheck and Uptime Kuma
 	mux.HandleFunc("GET /robots.txt", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		fmt.Fprint(w, "User-agent: *\nDisallow: /equipe\nDisallow: /c/\n")

@@ -2,6 +2,15 @@
 
 All notable changes to ajuda. Versions follow [SemVer](https://semver.org/).
 
+## 2.2.0 — 2026-12-22
+
+### Added
+- `/livez` and `/readyz`, for Kubernetes: the first says the process answers, the second that it
+  can take requests (its database answers and it is not stopping). `/healthz` stays as it was.
+
+### Fixed
+- Stopping or updating the app no longer cuts the requests it was still answering.
+
 ## 2.1.0 — 2026-12-22
 
 **The environment example is `panel.env.example`, and the compose reads `panel.env`** (go-app-template decision 0004: one name per app). Nothing in ajuda itself changes: no new setting, no new table, and an install that passes its environment some other way upgrades with no change.
