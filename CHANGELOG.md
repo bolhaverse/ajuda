@@ -2,6 +2,25 @@
 
 All notable changes to ajuda. Versions follow [SemVer](https://semver.org/).
 
+## 2.0.0 — 2026-12-21
+
+**`AJUDA_CONFIG` is required, and settings are read only from `ajuda.yaml`** (decision 0012). An install with every setting in the file and none of the former setting variables left in its environment upgrades with no change. No new table.
+
+### Breaking
+
+- **Without `AJUDA_CONFIG` ajuda does not start.** The 1.4 start from the environment alone is gone.
+- **Settings come only from the file.** A key the file leaves out takes its default, or is refused when it is required (the error names the key); the variable is never read.
+- **A former setting variable refuses the start.** If any of `AJUDA_BASE_URL`, `AJUDA_LANG`, `AJUDA_EN_HOSTS`, `AJUDA_FAMILY`, `AJUDA_TRUSTED_PROXIES`, `AJUDA_INSTANCE`, `AJUDA_FREESCOUT_URL`, `AJUDA_MAILBOX_*`, `AJUDA_ROLES`, `AJUDA_COUNCIL_ROLES`, `AJUDA_FOUNDER_ROLES`, `AJUDA_STAFF_ROLE_IDS`, `AJUDA_ALERT_TO`, `AJUDA_SMTP_HOST`, `AJUDA_SMTP_PORT`, `AJUDA_SMTP_USER`, `AJUDA_SMTP_FROM`, `AJUDA_AUTOCLOSE_DAYS`, `AJUDA_RETENTION_DAYS`, `AJUDA_IP_INFO`, `AJUDA_BREACHES`, `AJUDA_REPUTATION` or `AJUDA_DOMAINS` is set, the start stops with a message naming each one and its key (`AJUDA_LANG (ajuda.yaml: lang)`), never the value.
+- The environment holds only secrets and where ajuda runs: `AJUDA_SECRET`, `AJUDA_CLIENT_ID`, `AJUDA_CLIENT_SECRET`, `AJUDA_DB`, `AJUDA_FREESCOUT_DB`, the tokens and keys (or the variables a `*_env` key names), `AJUDA_LISTEN`, `AJUDA_DATA_DIR` and `AJUDA_CONFIG`. goweb's other sign-in variables (`AJUDA_SESSIONS_FILE`, ...) still work as before.
+- `docker-compose.yml` mounts `./config` read-only at `/config` and sets `AJUDA_CONFIG=/config/ajuda.yaml`; `AJUDA_FREESCOUT_URL` left it for `freescout.url` in the file. `ajuda.env.example` lists secrets only.
+- Decision 0010's 1.x fallback is superseded by 0012; the rest of 0010 (strict file, `*_env` rules, reload, last good copy) stands.
+
+### Upgrading
+
+- Run 1.5.0 first and read its start log: `config: <path> (<digest>), sets ...`. A `config: still from the environment, not in the file: ...` line lists the variables the file doesn't hold yet: write each in `ajuda.yaml` (the key is in `ajuda.env.example` of 1.5.0, `[ajuda.yaml: key]`), restart, and repeat until the line is gone.
+- Then delete **every** former setting variable from the environment, also those the file already sets (1.5.0 doesn't list those, but 2.0 refuses them). With 1.5.0's `docker-compose.yml`, that includes its `AJUDA_FREESCOUT_URL` line: take the new compose, or move the value to `freescout.url`. Without the file yet: `config.example.yaml` has every key; set `AJUDA_CONFIG` and mount the file (a directory mount, readable by uid 65532).
+- Then change the image to 2.0.0. If it refuses to start, the log names each variable left and its key.
+
 ## 1.5.0 — 2026-12-21
 
 No setting to change: without `AJUDA_CONFIG` ajuda starts exactly as 1.4.3, from the environment. Five tables more in ajuda's database (`confkit_last_good`, and `settings`, `settings_log`, `jobs`, `jobs_meta` for the housekeeping job), migrated at start.
