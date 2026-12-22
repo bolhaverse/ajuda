@@ -140,7 +140,7 @@ func TestConfigFile(t *testing.T) {
 		{"en_hosts: []\n", "en_hosts: empty"},          // the variable can't say "none" either
 		{"team:\n  roles: ['A,B']\n", "team.roles"},    // one entry per item
 		{"freescout:\n  key_env: " + secretish + "\n", "freescout.key_env"},
-		{"freescout:\n  mailboxes: {general: " + secretish + "}\n", "unmarshal"},
+		{"freescout:\n  mailboxes: {general: " + secretish + "}\n", "into "},
 		{"notices:\n  smtp: {port: 70000}\n", "notices.smtp.port"},
 	} {
 		doc, want := tc.doc, tc.want
