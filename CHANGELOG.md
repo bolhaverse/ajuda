@@ -2,6 +2,19 @@
 
 All notable changes to ajuda. Versions follow [SemVer](https://semver.org/).
 
+## 2.1.0 — 2026-12-22
+
+**The environment example is `panel.env.example`, and the compose reads `panel.env`** (go-app-template decision 0004: one name per app). Nothing in ajuda itself changes: no new setting, no new table, and an install that passes its environment some other way upgrades with no change.
+
+### Changed
+
+- `ajuda.env.example` is now `panel.env.example`; `docker-compose.yml` reads `env_file: panel.env`. The rest already followed 0004: `./config` mounted read-only at `/config`, `AJUDA_CONFIG=/config/ajuda.yaml`, the container `ajuda`. ajuda has no worker and no providers file, so there is no `worker.env.example` or `auth.example.yaml`.
+- The README says where each file lives on a host: `/etc/ajuda/config/ajuda.yaml` at `/config`, `/etc/ajuda/panel.env`, `/var/lib/ajuda` at `/data`.
+
+### Upgrading
+
+- With this repository's compose: `mv ajuda.env panel.env` before `docker compose up -d`.
+
 ## 2.0.0 — 2026-12-21
 
 **`AJUDA_CONFIG` is required, and settings are read only from `ajuda.yaml`** (decision 0012). An install with every setting in the file and none of the former setting variables left in its environment upgrades with no change. No new table.

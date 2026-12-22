@@ -318,10 +318,10 @@ func TestSettingVarsRefused(t *testing.T) {
 	}
 }
 
-// TestExamplesHoldNoSettingVar: the shipped ajuda.env.example and docker-compose.yml never set a
+// TestExamplesHoldNoSettingVar: the shipped panel.env.example and docker-compose.yml never set a
 // former setting variable (2.0 would refuse to start on them).
 func TestExamplesHoldNoSettingVar(t *testing.T) {
-	for _, name := range []string{"ajuda.env.example", "docker-compose.yml"} {
+	for _, name := range []string{"panel.env.example", "docker-compose.yml"} {
 		b, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)

@@ -82,7 +82,7 @@ FreeScout web interfaces.
 ```sh
 git clone https://gitlab.gutocarvalho.net/open/bolha/ajuda.git && cd ajuda
 cp .env.example .env            # passwords and FreeScout's address: read by docker compose
-cp ajuda.env.example ajuda.env  # ajuda's secrets: filled in steps 2 and 3
+cp panel.env.example panel.env  # ajuda's secrets: filled in steps 2 and 3
 mkdir -p config && cp config.example.yaml config/ajuda.yaml   # every other setting: steps 2 to 4
 ```
 
@@ -116,7 +116,7 @@ curl -F client_name=ajuda -F scopes=profile \
   https://example.social/api/v1/apps
 ```
 
-Put them in `AJUDA_CLIENT_ID` and `AJUDA_CLIENT_SECRET` in `ajuda.env`, and the instance and
+Put them in `AJUDA_CLIENT_ID` and `AJUDA_CLIENT_SECRET` in `panel.env`, and the instance and
 ajuda's address in `instance` and `base_url` in `config/ajuda.yaml`.
 
 **c. The @ajuda account.** It sends DMs to the team and to whoever asked, and it reads the team
@@ -186,7 +186,7 @@ ajuda's panel.
 
 ### 4. ajuda
 
-Fill in the rest: `AJUDA_SECRET` and `AJUDA_SMTP_PASSWORD` in `ajuda.env`, `notices.smtp` and
+Fill in the rest: `AJUDA_SECRET` and `AJUDA_SMTP_PASSWORD` in `panel.env`, `notices.smtp` and
 `notices.alert_to` in `config/ajuda.yaml`. Then:
 
 ```sh
@@ -217,10 +217,16 @@ Every setting that is not a secret is in one file, [`ajuda.yaml`](config.example
 mounts `./config` read-only at `/config` (a directory, so an edit that replaces the file is seen).
 `config.example.yaml` has every key, commented.
 
+Names and places follow the shared standard (go-app-template, decision 0004): in the repository
+`config.example.yaml` and `panel.env.example`; on a host, `/etc/ajuda/config/ajuda.yaml` mounted
+read-only at `/config` (`AJUDA_CONFIG=/config/ajuda.yaml`), the secrets in `/etc/ajuda/panel.env`,
+the data dir `/var/lib/ajuda` at `/data`, and the container `ajuda`. ajuda has no worker process
+and no providers file (sign-in is the Mastodon instance's OAuth).
+
 - `AJUDA_CONFIG` is required: without it ajuda does not start.
 - The environment holds only secrets and where ajuda runs: `AJUDA_SECRET`,
   `AJUDA_CLIENT_ID`/`AJUDA_CLIENT_SECRET`, both DSNs (`docker-compose.yml` builds them from `.env`),
-  the tokens and keys ([`ajuda.env.example`](ajuda.env.example)), `AJUDA_LISTEN`,
+  the tokens and keys ([`panel.env.example`](panel.env.example)), `AJUDA_LISTEN`,
   `AJUDA_DATA_DIR` and `AJUDA_CONFIG`. A `*_env` key (e.g. `freescout.key_env`) can read a secret
   from another variable, outside `AJUDA_*` and used by that key alone.
 - A setting that used to be a variable (`AJUDA_LANG`, `AJUDA_ROLES`, ...) refuses the start while

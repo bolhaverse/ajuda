@@ -83,7 +83,7 @@ docker build --build-arg BUILD=local -t ajuda:local .
    never in the file (only `*_env` variable names), the repository, the image, an error or the
    logs. A new setting: a `fileKeys` entry and a `fileConfig` field, checked in
    `loadConfigFrom`, in `config.example.yaml` (`TestConfigFile` requires every key), never in
-   `ajuda.env.example` or `docker-compose.yml` (`TestExamplesHoldNoSettingVar`); live only if
+   `panel.env.example` or `docker-compose.yml` (`TestExamplesHoldNoSettingVar`); live only if
    nothing built at start holds it (`TestReload`). Migrations only append (`schema` in
    `store.go`).
 10. **The API and its contract change together** (`TestAPISpecMatchesRoutes`); every API route

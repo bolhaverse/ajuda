@@ -3,6 +3,7 @@ bolha-ajuda
 env
 .claude/worktrees/
 .env
+panel.env
 ajuda.env
 data/
 /config/
