@@ -42,7 +42,7 @@ services:
 
   # gives ./data/ajuda to the user the image runs as (nonroot, 65532), once per start
   ajuda-data:
-    image: busybox:1.37
+    image: busybox:1.38
     command: ["chown", "65532:65532", "/data"]
     volumes:
       - ./data/ajuda:/data
